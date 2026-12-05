@@ -1,0 +1,3511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Share" />
+  <title>Share</title>
+
+  <!-- Clean Geometric SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230ea5e9'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23ffffff' stroke-width='3' opacity='0.45'/%3E%3Ccircle cx='32' cy='32' r='12' fill='none' stroke='%23ffffff' stroke-width='3' opacity='0.75'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ffffff'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS & Signaling Client -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>if (window.tailwind) window.tailwind.config = { darkMode: 'media' };</script>
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js';"></script>
+
+  <style>
+    :root {
+      --accent: #0ea5e9;
+      --accent-rgb: 14, 165, 233;
+      --bg-page: #f8fafc;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --surface: rgba(255, 255, 255, 0.92);
+      --border-subtle: rgba(203, 213, 225, 0.85);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-page: #090d16;
+        --text-main: #f1f5f9;
+        --text-muted: #94a3b8;
+        --surface: rgba(15, 23, 42, 0.88);
+        --border-subtle: rgba(51, 65, 85, 0.65);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100dvh;
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg-page);
+      color: var(--text-main);
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .accent-bg { background-color: var(--accent) !important; color: #ffffff !important; }
+    .accent-soft { background-color: rgba(var(--accent-rgb), 0.12) !important; color: var(--accent) !important; }
+    .accent-text { color: var(--accent) !important; }
+    .accent-border { border-color: var(--accent) !important; }
+
+    .glass {
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-subtle);
+      transition: background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+
+    /* PairDrop-Style Concentric Radar Ripples */
+    .pairdrop-radar {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .radar-ring {
+      position: absolute;
+      width: min(92vmin, 820px);
+      height: min(92vmin, 820px);
+      border-radius: 9999px;
+      border: 1.5px solid rgba(var(--accent-rgb), 0.18);
+      opacity: 0;
+      animation: radarExpand 6.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .radar-ring:nth-child(2) { animation-delay: 1.6s; }
+    .radar-ring:nth-child(3) { animation-delay: 3.2s; }
+    .radar-ring:nth-child(4) { animation-delay: 4.8s; }
+    @keyframes radarExpand {
+      0% { transform: scale(0.12); opacity: 0.85; }
+      100% { transform: scale(1.06); opacity: 0; }
+    }
+
+    .peer-node-anim {
+      animation: popIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .peer-node-anim:hover { transform: translateY(-3px) scale(1.03); }
+    .peer-node-anim:active { transform: scale(0.94); }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.82) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .view-anim { animation: modalPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    @keyframes modalPop {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .msg-anim { animation: msgSlide 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    @keyframes msgSlide {
+      from { opacity: 0; transform: translateY(6px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes dropFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+    .drop-float { animation: dropFloat 1.6s ease-in-out infinite; }
+
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      25%, 75% { transform: translateX(-6px); }
+      50% { transform: translateX(6px); }
+    }
+    .shake { animation: shakeX 0.32s ease-in-out; }
+    .mirror { transform: scaleX(-1); }
+
+    /* Smooth Interactive Buttons & Tabs */
+    button, [role="button"] {
+      touch-action: manipulation;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+    }
+    input, select, textarea { touch-action: manipulation; }
+
+    /* Smooth Call HUD & Floating Video Transitions */
+    .call-hud { transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    .hud-hidden .call-hud-top { opacity: 0; transform: translateY(-14px); pointer-events: none; }
+    .hud-hidden .call-hud-bottom { opacity: 0; transform: translateY(14px); pointer-events: none; }
+    #pipVideoWrap { transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s ease; }
+
+    #wbCanvas { touch-action: none; cursor: crosshair; display: block; }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="flex flex-col h-[100dvh] overscroll-none">
+
+  <!-- Floating Minimized Call Pill -->
+  <div id="miniCallBar" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-40 glass rounded-full px-3.5 py-1.5 shadow-xl border accent-border flex items-center gap-3 view-anim">
+    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+    <div class="text-xs leading-tight">
+      <span id="miniCallName" class="font-bold font-mono tracking-wider">---</span>
+      <span id="miniCallTimer" class="font-mono text-emerald-600 dark:text-emerald-400 ml-1.5 font-bold">00:00</span>
+    </div>
+    <button type="button" id="miniCallExpandBtn" class="px-2.5 py-1 rounded-full accent-bg text-[11px] font-bold">Open</button>
+    <button type="button" id="miniCallEndBtn" aria-label="End call" class="w-7 h-7 rounded-full bg-rose-600 text-white grid place-items-center">
+      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <!-- ==================== HOME VIEW: PAIRDROP-STYLE RADAR ==================== -->
+  <main id="homeStage" class="relative flex-1 flex flex-col justify-between overflow-hidden">
+
+    <!-- Animated Concentric Radar Ripples -->
+    <div class="pairdrop-radar" aria-hidden="true">
+      <div class="radar-ring"></div>
+      <div class="radar-ring"></div>
+      <div class="radar-ring"></div>
+      <div class="radar-ring"></div>
+    </div>
+
+    <!-- Minimal Top Header -->
+    <header class="relative z-10 w-full max-w-5xl mx-auto px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-2xl accent-bg grid place-items-center shadow-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="9" opacity="0.45"/>
+            <circle cx="12" cy="12" r="5" opacity="0.8"/>
+            <circle cx="12" cy="12" r="1.8" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-base font-extrabold tracking-tight">Share</span>
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title="Status"></span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="roomBtn" class="h-9 px-3 rounded-full glass hover:accent-border text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>
+          <span id="roomLabel">Public</span>
+        </button>
+        <button type="button" id="quickShareLinkBtn" aria-label="Copy invite link" class="w-9 h-9 rounded-full glass hover:accent-border grid place-items-center active:scale-95 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Center Radar Stage & Floating Device Nodes -->
+    <div class="relative z-10 flex-1 w-full max-w-4xl mx-auto px-4 flex flex-col items-center justify-center gap-6">
+      <!-- Discovered Devices Floating Grid -->
+      <div id="radarPeers" class="hidden w-full flex flex-wrap items-center justify-center gap-5 sm:gap-9"></div>
+
+      <!-- Centered Code Card -->
+      <div class="flex flex-col items-center text-center">
+        <div class="glass rounded-3xl px-7 py-4 shadow-sm flex flex-col items-center gap-1.5 border border-slate-200/80 dark:border-slate-800/80">
+          <div class="flex items-center gap-2 text-xs font-extrabold tracking-[0.24em] text-slate-500 dark:text-slate-400 uppercase font-mono">
+            <span id="selfName">---</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span id="selfPin" class="font-mono font-black text-4xl sm:text-5xl tracking-[0.22em] accent-text pl-1.5">---</span>
+            <button type="button" id="regenPinBtn" aria-label="New Code" class="w-8 h-8 rounded-full bg-slate-500/10 hover:bg-slate-500/20 grid place-items-center text-slate-500 active:rotate-180 transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="h-4 shrink-0"></div>
+  </main>
+
+  <!-- ==================== ACTIVE DEVICE WORKSPACE ==================== -->
+  <section id="deviceWorkspace" class="hidden flex-1 w-full max-w-5xl mx-auto md:my-3 glass md:rounded-3xl border-0 md:border shadow-sm flex-col min-h-0 overflow-hidden view-anim">
+
+    <!-- 1. Top Device Header -->
+    <div class="px-3.5 pt-[max(.65rem,env(safe-area-inset-top))] pb-2.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button type="button" id="backToRadarBtn" aria-label="Back" class="w-9 h-9 rounded-xl hover:bg-slate-500/15 grid place-items-center shrink-0 active:scale-90 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div id="wsDeviceIcon" class="w-10 h-10 rounded-2xl accent-soft grid place-items-center shrink-0"></div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h2 id="wsDeviceName" class="text-sm sm:text-base font-black font-mono tracking-[0.18em] uppercase truncate">---</h2>
+            <span id="wsVerifiedBadge" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+          </div>
+          <p id="wsDeviceMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Ready</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="wsUnlockBtn" class="hidden px-3 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold active:scale-95 transition">Unlock</button>
+        <button type="button" id="wsAudioCallBtn" aria-label="Voice Call" class="h-9 px-3 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500 hover:text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span class="hidden sm:inline">Call</span>
+        </button>
+        <button type="button" id="wsVideoCallBtn" aria-label="Video Call" class="h-9 px-3 rounded-xl accent-soft hover:opacity-90 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>
+          <span class="hidden sm:inline">Video</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. Clean 4-Tab Navigation -->
+    <div id="wsTabBar" class="px-3 py-1.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-500/5 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+      <button type="button" data-wstab="chat" class="ws-tab px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition accent-bg">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Chat</span>
+      </button>
+      <button type="button" data-wstab="board" class="ws-tab px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition hover:bg-slate-500/10">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+        <span>Board</span>
+        <span id="boardLiveDot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+      </button>
+      <button type="button" data-wstab="pad" class="ws-tab px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition hover:bg-slate-500/10">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>
+        <span>Notes</span>
+        <span id="padLiveDot" class="hidden w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+      </button>
+      <button type="button" data-wstab="vault" class="ws-tab px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition hover:bg-slate-500/10">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span>Files</span>
+        <span id="vaultCountBadge" class="px-1.5 py-0.2 rounded-full bg-slate-500/20 text-[10px]">0</span>
+      </button>
+    </div>
+
+    <!-- Transfer Progress Strip -->
+    <div id="txList" class="px-3 pt-2 space-y-1.5 empty:hidden shrink-0 max-h-36 overflow-y-auto"></div>
+
+    <!-- Locked State -->
+    <div id="wsLockedState" class="hidden flex-1 flex flex-col items-center justify-center text-center p-6">
+      <div class="w-14 h-14 rounded-3xl bg-amber-500/15 text-amber-500 grid place-items-center mb-3">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+      <h3 class="text-base font-bold">PIN Required</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">Enter the 3-digit PIN shown on <span id="wsLockedName" class="font-bold font-mono tracking-wider accent-text">---</span></p>
+      <button type="button" id="wsPromptPinBtn" class="px-5 py-2.5 rounded-2xl accent-bg text-xs font-bold shadow-sm active:scale-95 transition">Enter PIN</button>
+    </div>
+
+    <!-- ==================== UNLOCKED WORKSPACE BODY ==================== -->
+    <div id="wsUnlockedBody" class="flex-1 flex flex-col min-h-0">
+
+      <!-- VIEW 1: CHAT & FILE SHARING -->
+      <div id="viewChat" class="flex-1 flex flex-col min-h-0">
+        <div id="wsChatFeed" class="flex-1 overflow-y-auto px-3 sm:px-5 py-3 space-y-2.5"></div>
+
+        <!-- Reply Banner -->
+        <div id="replyBanner" class="hidden px-3 py-1.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-500/10 flex items-center justify-between gap-2 text-xs shrink-0">
+          <div class="min-w-0 border-l-2 accent-border pl-2">
+            <p class="font-bold accent-text text-[10px]">Replying</p>
+            <p id="replyPreviewText" class="truncate text-slate-600 dark:text-slate-300"></p>
+          </div>
+          <button type="button" id="cancelReplyBtn" class="w-6 h-6 rounded-lg hover:bg-slate-500/15 font-bold">&times;</button>
+        </div>
+
+        <!-- Attachment Drawer -->
+        <div id="attachDrawer" class="hidden px-3 py-2 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-500/5 grid grid-cols-3 gap-2 shrink-0 view-anim">
+          <button type="button" id="pickFilesBtn" class="py-2.5 px-2 rounded-2xl glass hover:accent-border flex flex-col items-center gap-1.5 text-xs font-bold active:scale-95 transition">
+            <svg class="w-5 h-5 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+            <span>File</span>
+          </button>
+          <button type="button" id="pickFolderBtn" class="py-2.5 px-2 rounded-2xl glass hover:accent-border flex flex-col items-center gap-1.5 text-xs font-bold active:scale-95 transition">
+            <svg class="w-5 h-5 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Folder</span>
+          </button>
+          <button type="button" id="pickMediaBtn" class="py-2.5 px-2 rounded-2xl glass hover:accent-border flex flex-col items-center gap-1.5 text-xs font-bold active:scale-95 transition">
+            <svg class="w-5 h-5 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            <span>Media</span>
+          </button>
+        </div>
+
+        <!-- Composer -->
+        <form id="wsChatForm" class="p-2.5 sm:p-3 pb-[max(.6rem,env(safe-area-inset-bottom))] border-t border-slate-200/80 dark:border-slate-800/80 flex items-end gap-1.5 sm:gap-2 shrink-0">
+          <button type="button" id="toggleAttachBtn" aria-label="Attach" class="w-10 h-10 rounded-2xl bg-slate-500/10 hover:bg-slate-500/20 grid place-items-center shrink-0 active:scale-90 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
+          <textarea id="wsChatInput" rows="1" placeholder="Message..." class="flex-1 max-h-32 py-2.5 px-3.5 rounded-2xl bg-slate-500/10 border border-transparent focus:border-sky-500/50 text-sm outline-none resize-none leading-snug select-text"></textarea>
+          <button type="button" id="voiceRecBtn" aria-label="Voice Note" class="w-10 h-10 rounded-2xl bg-slate-500/10 hover:bg-slate-500/20 grid place-items-center shrink-0 active:scale-90 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </button>
+          <button type="submit" id="sendChatBtn" aria-label="Send" class="w-10 h-10 rounded-2xl accent-bg grid place-items-center shrink-0 shadow-sm active:scale-90 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </form>
+      </div>
+
+      <!-- VIEW 2: LIVE COLLABORATIVE BOARD -->
+      <div id="viewBoard" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-2.5 py-2 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0 bg-slate-500/5">
+          <div id="wbToolBtns" class="flex items-center gap-1 shrink-0">
+            <button type="button" data-tool="pen" aria-label="Pen" class="wb-tool w-8 h-8 rounded-xl accent-bg grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+            </button>
+            <button type="button" data-tool="marker" aria-label="Highlighter" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
+            </button>
+            <button type="button" data-tool="line" aria-label="Line" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="19" x2="19" y2="5"/></svg>
+            </button>
+            <button type="button" data-tool="rect" aria-label="Rectangle" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+            </button>
+            <button type="button" data-tool="circle" aria-label="Circle" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>
+            </button>
+            <button type="button" data-tool="laser" aria-label="Pointer" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="8"/></svg>
+            </button>
+            <button type="button" data-tool="eraser" aria-label="Eraser" class="wb-tool w-8 h-8 rounded-xl bg-slate-500/10 grid place-items-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/></svg>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div id="wbColorBtns" class="flex items-center gap-1"></div>
+            <input id="wbSizeInput" type="range" min="2" max="26" value="4" aria-label="Brush size" class="w-16 sm:w-20 accent-sky-500 cursor-pointer" />
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <select id="wbBgSelect" aria-label="Grid style" class="h-8 px-2 rounded-xl bg-slate-500/10 text-[11px] font-bold outline-none">
+              <option value="grid">Grid</option>
+              <option value="dots">Dots</option>
+              <option value="plain">Plain</option>
+            </select>
+            <button type="button" id="wbUndoBtn" aria-label="Undo" class="h-8 px-2.5 rounded-xl bg-slate-500/10 hover:bg-slate-500/20 text-xs font-bold">Undo</button>
+            <button type="button" id="wbClearBtn" class="h-8 px-2.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-bold">Clear</button>
+            <button type="button" id="wbSaveBtn" class="h-8 px-2.5 rounded-xl bg-slate-500/10 hover:bg-slate-500/20 text-xs font-bold">Save</button>
+            <button type="button" id="wbSendChatBtn" class="h-8 px-2.5 rounded-xl accent-bg text-xs font-bold">Share</button>
+          </div>
+        </div>
+
+        <div id="wbCanvasWrap" class="flex-1 relative overflow-hidden flex items-center justify-center p-2 sm:p-3 bg-slate-200/60 dark:bg-black/25">
+          <canvas id="wbCanvas" class="rounded-2xl shadow-sm border border-slate-300/80 dark:border-slate-700/70"></canvas>
+        </div>
+      </div>
+
+      <!-- VIEW 3: SHARED NOTES -->
+      <div id="viewPad" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-3 py-2 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-slate-500/5 shrink-0">
+          <div class="flex items-center gap-2 text-xs">
+            <span id="padSyncStatus" class="font-bold text-emerald-600 dark:text-emerald-400">Live</span>
+            <span id="padStats" class="text-slate-500 dark:text-slate-400 font-mono text-[11px]">0 words</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="padMonoBtn" class="h-8 px-2.5 rounded-xl bg-slate-500/10 text-xs font-bold">Mono</button>
+            <button type="button" id="padCopyBtn" class="h-8 px-2.5 rounded-xl accent-soft text-xs font-bold">Copy</button>
+            <button type="button" id="padSaveBtn" class="h-8 px-2.5 rounded-xl bg-slate-500/10 text-xs font-bold">Save</button>
+            <button type="button" id="padClearBtn" class="h-8 px-2.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-bold">Clear</button>
+          </div>
+        </div>
+        <textarea id="padEditor" placeholder="Write shared notes..." class="flex-1 w-full p-4 sm:p-5 bg-transparent text-sm leading-relaxed outline-none resize-none select-text"></textarea>
+      </div>
+
+      <!-- VIEW 4: FILES VAULT -->
+      <div id="viewVault" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-3 py-2 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-slate-500/5 shrink-0">
+          <div class="flex items-center gap-1.5 text-xs font-bold">
+            <button type="button" data-vfilter="all" class="vfilter-btn px-2.5 py-1 rounded-xl accent-bg">All</button>
+            <button type="button" data-vfilter="media" class="vfilter-btn px-2.5 py-1 rounded-xl bg-slate-500/10">Media</button>
+            <button type="button" data-vfilter="docs" class="vfilter-btn px-2.5 py-1 rounded-xl bg-slate-500/10">Files</button>
+          </div>
+          <button type="button" id="vaultQuickUploadBtn" class="px-3 py-1 rounded-xl accent-soft text-xs font-bold">+ Add</button>
+        </div>
+        <div id="vaultList" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Hidden File / Folder / Media Inputs -->
+  <input type="file" id="fileInput" class="hidden" multiple />
+  <input type="file" id="folderInput" class="hidden" webkitdirectory directory multiple />
+  <input type="file" id="mediaInput" accept="image/*,video/*,audio/*" class="hidden" multiple />
+
+  <!-- ==================== MINIMAL MODALS ==================== -->
+
+  <!-- 1. 3-Digit PIN Verification Modal -->
+  <div id="pinModal" data-backdrop="true" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass w-full max-w-[310px] rounded-3xl p-5 shadow-2xl space-y-4 text-center view-anim">
+      <div class="flex justify-between items-center text-left">
+        <div>
+          <h3 class="font-bold text-sm">Enter PIN</h3>
+          <p class="text-xs text-slate-500">Shown on <span id="pinPeerName" class="accent-text font-bold font-mono tracking-wider">---</span></p>
+        </div>
+        <button type="button" data-close="pinModal" class="w-8 h-8 rounded-xl hover:bg-slate-500/10 text-slate-400 text-lg grid place-items-center">&times;</button>
+      </div>
+      <div id="pinDigits" class="flex justify-center gap-3 py-1">
+        <input inputmode="numeric" pattern="[0-9]*" maxlength="1" class="pin-box w-14 h-14 text-center text-2xl font-black font-mono rounded-2xl bg-slate-500/10 border-2 border-slate-300 dark:border-slate-700 focus:accent-border outline-none transition" />
+        <input inputmode="numeric" pattern="[0-9]*" maxlength="1" class="pin-box w-14 h-14 text-center text-2xl font-black font-mono rounded-2xl bg-slate-500/10 border-2 border-slate-300 dark:border-slate-700 focus:accent-border outline-none transition" />
+        <input inputmode="numeric" pattern="[0-9]*" maxlength="1" class="pin-box w-14 h-14 text-center text-2xl font-black font-mono rounded-2xl bg-slate-500/10 border-2 border-slate-300 dark:border-slate-700 focus:accent-border outline-none transition" />
+      </div>
+      <p id="pinStatusMsg" class="text-xs text-slate-500 font-medium">Enter 3 digits</p>
+    </div>
+  </div>
+
+  <!-- 2. Room Switcher Modal -->
+  <div id="roomModal" data-backdrop="true" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass w-full max-w-[300px] rounded-3xl p-5 shadow-2xl space-y-3.5 view-anim">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-sm">Room</h3>
+        <button type="button" data-close="roomModal" class="w-8 h-8 rounded-xl hover:bg-slate-500/10 text-slate-400 text-lg grid place-items-center">&times;</button>
+      </div>
+      <form id="roomForm" class="space-y-3">
+        <input id="roomInput" maxlength="8" autocomplete="off" placeholder="Room" class="w-full tracking-[0.2em] text-center font-mono font-black text-lg px-3 py-2.5 rounded-2xl bg-slate-500/10 border border-slate-300 dark:border-slate-700 focus:accent-border outline-none select-text" />
+        <div class="flex gap-2">
+          <button type="submit" class="flex-1 py-2.5 rounded-2xl accent-bg text-xs font-bold shadow-sm active:scale-95">Join</button>
+          <button type="button" id="pubRoomBtn" class="px-4 py-2.5 rounded-2xl bg-slate-500/15 hover:bg-slate-500/25 text-xs font-bold active:scale-95">Public</button>
+        </div>
+        <button type="button" id="copyLinkBtn" class="w-full py-1 text-xs accent-text font-bold hover:opacity-80">Copy Link</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Incoming File Acceptance Modal -->
+  <div id="offerModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+    <div class="glass w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-3.5 view-anim">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 id="offerTitle" class="font-bold text-sm">Incoming File</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            From <span id="offerSender" class="accent-text font-black font-mono tracking-wider uppercase">---</span> &bull; <span id="offerSummary" class="font-semibold">0 B</span>
+          </p>
+        </div>
+        <div class="w-10 h-10 rounded-2xl accent-soft grid place-items-center shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        </div>
+      </div>
+      <div id="offerFiles" class="max-h-40 overflow-y-auto px-3 py-1.5 rounded-2xl bg-slate-500/10 text-xs"></div>
+      <div class="flex gap-2 pt-0.5">
+        <button type="button" id="declineOfferBtn" class="flex-1 py-2.5 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-bold active:scale-95 transition">Decline</button>
+        <button type="button" id="acceptOfferBtn" class="flex-1 py-2.5 rounded-2xl accent-bg text-xs font-bold shadow-sm active:scale-95 transition">Accept</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Incoming Call Modal -->
+  <div id="inCallModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="glass w-full max-w-xs rounded-3xl p-6 shadow-2xl text-center space-y-4 border-2 border-emerald-500/50 view-anim">
+      <div class="w-16 h-16 mx-auto rounded-full bg-emerald-500 text-white grid place-items-center animate-bounce shadow-lg">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </div>
+      <div>
+        <p id="inCallType" class="text-xs uppercase tracking-wider font-extrabold text-emerald-500">Incoming Call</p>
+        <h3 id="inCallName" class="text-lg font-black font-mono tracking-[0.2em] uppercase truncate mt-0.5">---</h3>
+      </div>
+      <div class="flex justify-center gap-6 pt-2">
+        <button type="button" id="declineCallBtn" aria-label="Decline" class="w-14 h-14 rounded-full bg-rose-500 text-white grid place-items-center shadow-lg active:scale-90 transition">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+        <button type="button" id="acceptCallBtn" aria-label="Accept" class="w-14 h-14 rounded-full bg-emerald-500 text-white grid place-items-center shadow-lg active:scale-90 transition">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Active Call Overlay -->
+  <div id="callModal" class="fixed inset-0 z-50 hidden flex-col justify-between bg-[#070b14] text-white overflow-hidden">
+    <!-- Top Call Header -->
+    <div class="call-hud call-hud-top relative z-30 flex items-center justify-between gap-2 p-3 sm:p-4 pt-[max(.85rem,env(safe-area-inset-top))] bg-gradient-to-b from-black/85 via-black/45 to-transparent">
+      <div class="min-w-0 flex items-center gap-2.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 id="callPeerName" class="font-black font-mono tracking-[0.18em] uppercase text-sm sm:text-base truncate">---</h3>
+            <span id="callModeBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/25 text-sky-300 shrink-0">Voice</span>
+            <span id="callSignalBars" class="flex items-end gap-0.5 h-3 px-1" aria-label="Signal">
+              <span class="sig-bar w-1 h-1.5 rounded-full bg-emerald-400"></span>
+              <span class="sig-bar w-1 h-2 rounded-full bg-emerald-400"></span>
+              <span class="sig-bar w-1 h-3 rounded-full bg-emerald-400"></span>
+            </span>
+          </div>
+          <div class="flex items-center gap-2 mt-0.5">
+            <p id="callTimer" class="text-xs text-emerald-400 font-mono">Calling...</p>
+            <span id="remoteMutedBadge" class="hidden px-2 py-0.2 rounded-full bg-rose-500/25 text-rose-300 text-[10px] font-bold">Muted</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="unmuteAudioFallbackBtn" class="hidden px-2.5 h-9 rounded-full bg-amber-500 text-white text-xs font-bold animate-pulse">Unmute</button>
+        <button type="button" id="fitFillBtn" class="hidden px-3 h-9 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold active:scale-90 transition">Fit</button>
+        <button type="button" id="inCallChatBtn" aria-label="Chat" class="relative w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 grid place-items-center active:scale-90 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span id="inCallUnreadDot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400"></span>
+        </button>
+        <button type="button" id="minCallBtn" aria-label="Minimize" class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 grid place-items-center active:scale-90 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Center Video / Voice Stage -->
+    <div id="callStageArea" class="relative flex-1 grid place-items-center overflow-hidden">
+      <video id="mainCallVideo" autoplay playsinline muted class="hidden w-full h-full object-cover transition-all"></video>
+      <audio id="remoteAudio" autoplay playsinline class="w-0 h-0 opacity-0 pointer-events-none absolute"></audio>
+
+      <!-- Voice / Camera Off Center Avatar -->
+      <div id="audioStage" class="text-center px-4 pointer-events-none">
+        <div class="w-24 h-24 mx-auto rounded-full bg-sky-500/20 border-2 border-sky-400/40 grid place-items-center mb-3">
+          <span id="callCenterAvatar" class="font-mono font-black text-2xl tracking-[0.2em] text-sky-300">---</span>
+        </div>
+        <p id="audioStageLabel" class="text-xs font-bold uppercase tracking-widest text-slate-400">Voice</p>
+      </div>
+
+      <!-- Tap-to-Enlarge & Draggable Floating Picture-in-Picture Window -->
+      <div id="pipVideoWrap" role="button" tabindex="0" aria-label="Switch video view" class="hidden cursor-pointer active:scale-95 absolute bottom-28 right-3 sm:bottom-28 sm:right-5 w-28 h-40 sm:w-36 sm:h-48 rounded-2xl overflow-hidden border-2 border-white/40 bg-slate-900 shadow-2xl z-20 touch-none select-none">
+        <video id="pipCallVideo" autoplay playsinline muted class="w-full h-full object-cover pointer-events-none"></video>
+        <div class="absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-between text-[10px] font-bold text-white pointer-events-none">
+          <span id="pipVideoLabel" class="truncate">You</span>
+          <span class="w-5 h-5 rounded-full bg-white/20 grid place-items-center shrink-0">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>
+          </span>
+        </div>
+      </div>
+
+      <!-- Quick In-Call Chat Drawer -->
+      <div id="inCallChatDrawer" class="hidden absolute inset-x-3 bottom-28 sm:left-auto sm:right-4 sm:w-80 max-h-64 rounded-3xl bg-slate-900/92 backdrop-blur-xl border border-white/15 shadow-2xl z-30 flex-col overflow-hidden view-anim">
+        <div class="px-3.5 py-2 border-b border-white/10 flex items-center justify-between text-xs font-bold">
+          <span>Chat</span>
+          <button type="button" id="closeInCallChatBtn" class="w-6 h-6 rounded-lg hover:bg-white/10 grid place-items-center">&times;</button>
+        </div>
+        <div id="inCallChatList" class="flex-1 overflow-y-auto p-3 space-y-2 text-xs max-h-40"></div>
+        <form id="inCallChatForm" class="p-2 border-t border-white/10 flex items-center gap-1.5">
+          <input id="inCallChatInput" placeholder="Message..." class="flex-1 px-3 py-1.5 rounded-full bg-white/10 text-xs text-white placeholder-slate-400 outline-none select-text" />
+          <button type="submit" class="px-3 py-1.5 rounded-full accent-bg text-xs font-bold">Send</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Minimal Bottom Call Controls -->
+    <div class="call-hud call-hud-bottom relative z-30 pb-[max(1.2rem,env(safe-area-inset-bottom))] pt-3 px-4 flex justify-center items-center gap-4 sm:gap-6 bg-gradient-to-t from-black/95 via-black/75 to-transparent">
+      <button type="button" id="micBtn" class="flex flex-col items-center gap-1">
+        <span id="micIconWrap" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/15 grid place-items-center transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        </span>
+        <span id="micLabel" class="text-[10px] font-semibold text-slate-300">Mute</span>
+      </button>
+
+      <button type="button" id="switchModeBtn" class="flex flex-col items-center gap-1">
+        <span id="switchIconWrap" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/15 grid place-items-center transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>
+        </span>
+        <span id="switchLabel" class="text-[10px] font-semibold text-slate-300">Camera</span>
+      </button>
+
+      <button type="button" id="flipCamBtn" class="hidden flex-col items-center gap-1">
+        <span class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/15 grid place-items-center transition active:rotate-180">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+        </span>
+        <span class="text-[10px] font-semibold text-slate-300">Flip</span>
+      </button>
+
+      <button type="button" id="screenShareBtn" class="flex flex-col items-center gap-1">
+        <span id="screenIconWrap" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/15 grid place-items-center transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+        </span>
+        <span id="screenLabel" class="text-[10px] font-semibold text-slate-300">Screen</span>
+      </button>
+
+      <button type="button" id="endCallBtn" class="flex flex-col items-center gap-1">
+        <span class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-rose-600 text-white text-xs sm:text-sm font-extrabold shadow-lg grid place-items-center transition">End</span>
+        <span class="text-[10px] font-semibold text-rose-300">End</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="dropOverlay" class="fixed inset-0 z-40 hidden items-center justify-center bg-sky-500/15 backdrop-blur-md pointer-events-none transition-opacity">
+    <div class="glass px-8 py-7 rounded-3xl border-2 border-dashed accent-border shadow-2xl flex flex-col items-center gap-2.5 text-center view-anim">
+      <div class="w-12 h-12 rounded-2xl accent-soft grid place-items-center drop-float">
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+      </div>
+      <p class="font-bold text-sm">Drop to Share</p>
+      <p id="dropTargetLabel" class="text-[11px] font-mono font-bold accent-text uppercase tracking-widest"></p>
+    </div>
+  </div>
+
+  <!-- Fullscreen Image Preview Modal -->
+  <div id="imgModal" data-backdrop="true" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="relative max-w-4xl w-full flex flex-col items-center gap-3 view-anim">
+      <img id="imgPreviewEl" src="" alt="Preview" class="max-h-[78dvh] w-auto max-w-full rounded-2xl shadow-2xl object-contain bg-black/40" />
+      <div class="flex items-center gap-2">
+        <a id="imgDownloadLink" href="#" download="image.png" class="px-5 py-2.5 rounded-full accent-bg text-xs font-bold shadow-lg">Save</a>
+        <button type="button" data-close="imgModal" class="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastBox" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none px-4 w-full max-w-sm"></div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* -----------------------------------------------------------------------
+         1. CONSTANTS & CONFIGURATION
+         ----------------------------------------------------------------------- */
+      const PUBLIC_ROOM = 'PUBLIC_LOBBY';
+      const BROKERS = [
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://broker.hivemq.com:8884/mqtt',
+        'wss://mqtt.eclipseprojects.io/mqtt',
+        'wss://test.mosquitto.org:8081/mqtt'
+      ];
+      const ROOM_PREFIX = 'share/v1/room/';
+      const SIG_PREFIX = 'share/v1/sig/';
+      const STORAGE_BUS_KEY = 'share_bus_v1';
+      const FILE_CHUNK = 64 * 1024;
+      const READ_BLOCK = 2 * 1024 * 1024;
+      const TEXT_CHUNK = 16 * 1024;
+      const LOW_WATER = 512 * 1024;
+      const HIGH_WATER = 2 * 1024 * 1024;
+
+      const RTC_CONFIG = {
+        iceCandidatePoolSize: 6,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require',
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun.cloudflare.com:3478' },
+          { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+          { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+        ]
+      };
+
+      const WB_COLORS = ['#0ea5e9', '#10b981', '#f43f5e', '#f59e0b', '#8b5cf6', '#0f172a', '#ffffff'];
+
+      const DEV_ICONS = {
+        phone: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>',
+        tablet: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/></svg>',
+        laptop: '<svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="2" x2="22" y1="20" y2="20"/></svg>'
+      };
+
+      /* -----------------------------------------------------------------------
+         2. SAFE STORAGE & DOM UTILITIES
+         ----------------------------------------------------------------------- */
+      const $ = (id) => document.getElementById(id);
+      const mem = new Map();
+      const getStore = (k, s = false) => { try { return (s ? sessionStorage : localStorage).getItem(k); } catch { return mem.get(k) || null; } };
+      const setStore = (k, v, s = false) => { mem.set(k, v); try { (s ? sessionStorage : localStorage).setItem(k, v); } catch {} };
+
+      const randId = () => `ls-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const randCode3 = () => Array.from({ length: 3 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+      const randPin3 = () => String(Math.floor(100 + Math.random() * 900));
+      const normalizeRoom = (val) => {
+        if (!val || val === PUBLIC_ROOM) return PUBLIC_ROOM;
+        const clean = String(val).replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+        return clean || PUBLIC_ROOM;
+      };
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const fmtBytes = (b) => {
+        if (!b) return '0 B';
+        const i = Math.min(3, Math.floor(Math.log(b) / Math.log(1024)));
+        return `${(b / Math.pow(1024, i)).toFixed(1)} ${['B', 'KB', 'MB', 'GB'][i]}`;
+      };
+      const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer" class="underline font-semibold break-all">$1</a>');
+
+      /* -----------------------------------------------------------------------
+         3. AUTOMATIC DEVICE TYPE DETECTION (ICON ONLY)
+         ----------------------------------------------------------------------- */
+      const detectDeviceKind = () => {
+        const ua = navigator.userAgent || '';
+        const touch = navigator.maxTouchPoints > 1;
+        if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'tablet';
+        if (/iPhone|Android|Mobile|iPod/i.test(ua)) return 'phone';
+        return 'laptop';
+      };
+
+      /* -----------------------------------------------------------------------
+         4. SUBTLE AUDIO FEEDBACK
+         ----------------------------------------------------------------------- */
+      const SoundFX = (() => {
+        let ctx = null, ringTimer = null, backTimer = null;
+        const ac = () => {
+          if (!ctx) {
+            const C = window.AudioContext || window.webkitAudioContext;
+            if (C) ctx = new C();
+          }
+          if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+          return ctx;
+        };
+        const tone = (freqs, step = 0.09, dur = 0.24, vol = 0.16) => {
+          const c = ac(); if (!c) return;
+          freqs.forEach((f, i) => {
+            const t = c.currentTime + i * step;
+            const o = c.createOscillator(), g = c.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(vol, t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            o.connect(g); g.connect(c.destination);
+            o.start(t); o.stop(t + dur + 0.02);
+          });
+        };
+        const playRing = () => tone([523.25, 659.25, 783.99], 0.16, 0.42, 0.24);
+        return {
+          unlock: ac,
+          success: () => tone([523.25, 783.99], 0.08, 0.22, 0.16),
+          error: () => tone([240, 190], 0.1, 0.2, 0.15),
+          msg: () => tone([660, 880], 0.06, 0.14, 0.12),
+          startRing: () => { clearInterval(ringTimer); playRing(); ringTimer = setInterval(playRing, 2200); },
+          stopRing: () => { clearInterval(ringTimer); ringTimer = null; },
+          startBack: () => { clearInterval(backTimer); tone([440], 0, 0.4, 0.1); backTimer = setInterval(() => tone([440], 0, 0.4, 0.1), 2200); },
+          stopBack: () => { clearInterval(backTimer); backTimer = null; }
+        };
+      })();
+
+      document.addEventListener('pointerdown', () => SoundFX.unlock(), { passive: true });
+
+      /* -----------------------------------------------------------------------
+         5. CENTRAL APPLICATION STATE
+         ----------------------------------------------------------------------- */
+      const initialHashRoom = normalizeRoom((location.hash || '').slice(1).trim());
+      const state = {
+        id: randId(),
+        code: getStore('ls_code3', true) || randCode3(),
+        pin: getStore('ls_pin3', true) || randPin3(),
+        kind: detectDeviceKind(),
+        room: initialHashRoom,
+        activeTab: 'chat',
+        vaultFilter: 'all',
+        replyTo: null,
+        mqttClients: [],
+        bc: null,
+        peers: new Map(),
+        rtcSessions: new Map(),
+        selectedPeerId: null,
+        unread: new Map(),
+        verified: new Set(),
+        inVerified: new Set(),
+        pinWaiters: new Map(),
+        pendingAct: null,
+        chats: new Map(),
+        textBufs: new Map(),
+        boards: new Map(),
+        pads: new Map(),
+        padRevs: new Map(),
+        outTx: new Map(),
+        inTx: new Map(),
+        outQueueByPeer: new Map(),
+        activeOutPeerSet: new Set(),
+        activeInTxByPeer: new Map(),
+        offers: new Map(),
+        activeOffer: null,
+        call: null,
+        inCall: null,
+        callMinimized: false,
+        typingTimers: new Map()
+      };
+      setStore('ls_code3', state.code, true);
+      setStore('ls_pin3', state.pin, true);
+
+      /* -----------------------------------------------------------------------
+         6. UI HELPERS & RADAR RENDERING
+         ----------------------------------------------------------------------- */
+      const toast = (msg, ok = true) => {
+        const d = document.createElement('div');
+        d.className = `px-4 py-2 rounded-full text-xs font-bold text-white shadow-lg view-anim ${ok ? 'bg-slate-900/95 dark:bg-slate-800 border border-white/10' : 'bg-rose-600'}`;
+        d.textContent = msg;
+        $('toastBox').appendChild(d);
+        setTimeout(() => d.remove(), 2400);
+      };
+
+      const showModal = (id, show = true) => {
+        const el = $(id);
+        if (!el) return;
+        el.classList.toggle('hidden', !show);
+        el.classList.toggle('flex', show);
+      };
+
+      const openImagePreview = (url, fileName = 'image.png') => {
+        if (!url) return;
+        $('imgPreviewEl').src = url;
+        const dl = $('imgDownloadLink');
+        dl.href = url;
+        dl.download = (fileName || 'image.png').split('/').pop() || 'image.png';
+        showModal('imgModal', true);
+      };
+
+      const copyText = (txt) => {
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+        const t = document.createElement('textarea');
+        t.value = txt;
+        t.style.cssText = 'position:fixed;opacity:0;';
+        document.body.appendChild(t);
+        t.select();
+        try { document.execCommand('copy'); } catch {}
+        t.remove();
+      };
+
+      const setStatus = (ready) => {
+        $('statusDot').className = `w-2 h-2 rounded-full ${ready ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`;
+      };
+
+      const syncHeaderAndSelf = () => {
+        $('selfName').textContent = state.code;
+        $('selfPin').textContent = state.pin;
+        $('roomLabel').textContent = state.room === PUBLIC_ROOM ? 'Public' : state.room;
+      };
+
+      const renderRadarNodes = () => {
+        const container = $('radarPeers');
+        if (!state.peers.size) {
+          container.classList.add('hidden');
+          container.innerHTML = '';
+          return;
+        }
+        container.classList.remove('hidden');
+        container.innerHTML = '';
+
+        for (const p of state.peers.values()) {
+          const ver = state.verified.has(p.id);
+          const unread = state.unread.get(p.id) || 0;
+          const node = document.createElement('button');
+          node.type = 'button';
+          node.dataset.peerId = p.id;
+          node.className = 'peer-node-anim group flex flex-col items-center gap-2 p-2.5 rounded-3xl transition';
+          node.innerHTML = `
+            <div class="peer-orb relative w-16 h-16 sm:w-20 sm:h-20 rounded-full glass group-hover:accent-border shadow-md grid place-items-center transition-all duration-200">
+              <span class="accent-text scale-125 transition-transform duration-200 group-hover:scale-135">${DEV_ICONS[p.kind] || DEV_ICONS.laptop}</span>
+              <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full grid place-items-center text-white shadow ${ver ? 'bg-emerald-500' : 'bg-amber-500'}">
+                ${ver
+                  ? '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+                  : '<svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'}
+              </span>
+              ${unread ? `<span class="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full accent-bg text-[10px] font-extrabold shadow">${unread}</span>` : ''}
+            </div>
+            <span class="text-xs font-black font-mono tracking-[0.22em] uppercase px-2.5 py-0.5 rounded-full glass">${esc(p.code)}</span>
+          `;
+          node.onclick = () => openPeerWorkspace(p.id, true);
+
+          node.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            const orb = node.querySelector('.peer-orb');
+            orb?.classList.add('accent-border', 'accent-soft', 'scale-110');
+            $('dropTargetLabel').textContent = p.code;
+          });
+          node.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const orb = node.querySelector('.peer-orb');
+            orb?.classList.add('accent-border', 'accent-soft', 'scale-110');
+            $('dropTargetLabel').textContent = p.code;
+          });
+          node.addEventListener('dragleave', (e) => {
+            if (!node.contains(e.relatedTarget)) {
+              node.querySelector('.peer-orb')?.classList.remove('accent-border', 'accent-soft', 'scale-110');
+              $('dropTargetLabel').textContent = '';
+            }
+          });
+          node.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragDepth = 0;
+            showModal('dropOverlay', false);
+            $('dropTargetLabel').textContent = '';
+            node.querySelector('.peer-orb')?.classList.remove('accent-border', 'accent-soft', 'scale-110');
+            const entries = await collectDroppedFiles(e.dataTransfer);
+            if (entries.length) {
+              openPeerWorkspace(p.id, false);
+              sendFiles(p.id, entries);
+            }
+          });
+
+          container.appendChild(node);
+        }
+      };
+
+      const renderWorkspace = () => {
+        const peer = state.selectedPeerId ? state.peers.get(state.selectedPeerId) : null;
+        if (!peer) {
+          $('deviceWorkspace').classList.add('hidden');
+          $('deviceWorkspace').classList.remove('flex');
+          $('homeStage').classList.remove('hidden');
+          renderRadarNodes();
+          return;
+        }
+
+        $('homeStage').classList.add('hidden');
+        $('deviceWorkspace').classList.remove('hidden');
+        $('deviceWorkspace').classList.add('flex');
+
+        const ver = state.verified.has(peer.id);
+        $('wsDeviceIcon').innerHTML = DEV_ICONS[peer.kind] || DEV_ICONS.laptop;
+        $('wsDeviceName').textContent = peer.code;
+        $('wsLockedName').textContent = peer.code;
+        updatePeerConnStatusUI(peer.id);
+
+        $('wsVerifiedBadge').classList.toggle('hidden', !ver);
+        $('wsUnlockBtn').classList.toggle('hidden', ver);
+        $('wsTabBar').classList.toggle('hidden', !ver);
+        $('wsLockedState').classList.toggle('hidden', ver);
+        $('wsUnlockedBody').classList.toggle('hidden', !ver);
+
+        if (ver) {
+          updateVaultBadge(peer.id);
+          switchWorkspaceTab(state.activeTab);
+          renderChatFeed(peer.id);
+        }
+      };
+
+      /* -----------------------------------------------------------------------
+         7. DIRECT CONNECTION ENGINE
+         ----------------------------------------------------------------------- */
+      const seenNonces = new Set();
+      const markNonceSeen = (nonce) => {
+        if (nonce == null) return false;
+        const key = String(nonce);
+        if (seenNonces.has(key)) return true;
+        seenNonces.add(key);
+        if (seenNonces.size > 600) {
+          const first = seenNonces.values().next().value;
+          seenNonces.delete(first);
+        }
+        return false;
+      };
+
+      const broadcastSignalEnvelope = (envelope, targetId = null) => {
+        for (const client of state.mqttClients) {
+          try {
+            if (client?.connected) {
+              client.publish(`${ROOM_PREFIX}${state.room}`, envelope, { qos: 0 });
+              if (targetId) {
+                client.publish(`${SIG_PREFIX}${targetId}`, envelope, { qos: 0 });
+              }
+            }
+          } catch {}
+        }
+        try { if (state.bc) state.bc.postMessage(envelope); } catch {}
+        try { localStorage.setItem(STORAGE_BUS_KEY, envelope); } catch {}
+      };
+
+      const sendSignalTo = (targetId, payload) => {
+        const envelope = JSON.stringify({ ...payload, from: state.id, to: targetId, room: state.room, ts: Date.now(), nonce: `${state.id}-${Date.now()}-${Math.random()}` });
+        broadcastSignalEnvelope(envelope, targetId);
+      };
+
+      const updatePeerConnStatusUI = (peerId) => {
+        if (state.selectedPeerId !== peerId) return;
+        const sess = state.rtcSessions.get(peerId);
+        const dcOpen = sess?.dc?.readyState === 'open';
+        $('wsDeviceMeta').textContent = dcOpen ? 'Connected' : 'Ready';
+      };
+
+      const closePeerSession = (peerId) => {
+        const sess = state.rtcSessions.get(peerId);
+        if (!sess) return;
+        state.rtcSessions.delete(peerId);
+        clearInterval(sess.keepAlive);
+        try { sess.dc?.close(); } catch {}
+        try { sess.pc?.close(); } catch {}
+      };
+
+      const bindDataChannel = (peerId, dc) => {
+        dc.binaryType = 'arraybuffer';
+        dc.onopen = () => {
+          const sess = state.rtcSessions.get(peerId);
+          if (sess) {
+            sess.dc = dc;
+            if (sess.openWaiters) {
+              sess.openWaiters.forEach((fn) => fn(dc));
+              sess.openWaiters.clear();
+            }
+          }
+          updatePeerConnStatusUI(peerId);
+          if (state.verified.has(peerId)) syncPeerWorkspaceState(peerId);
+        };
+        dc.onclose = () => updatePeerConnStatusUI(peerId);
+        dc.onerror = () => updatePeerConnStatusUI(peerId);
+        dc.onmessage = (ev) => {
+          const peer = state.peers.get(peerId);
+          if (peer) peer.seen = Date.now();
+          if (typeof ev.data === 'string') {
+            try { onJsonMessage(peerId, JSON.parse(ev.data)); } catch {}
+          } else {
+            onBinaryChunk(peerId, ev.data);
+          }
+        };
+      };
+
+      const createPeerSession = (peerId, createDc = false) => {
+        let sess = state.rtcSessions.get(peerId);
+        if (sess && sess.pc && sess.pc.connectionState !== 'failed' && sess.pc.connectionState !== 'closed') {
+          if (createDc && !sess.dc) {
+            const dc = sess.pc.createDataChannel('ls-data', { ordered: true });
+            sess.dc = dc;
+            bindDataChannel(peerId, dc);
+          }
+          return sess;
+        }
+        if (sess) closePeerSession(peerId);
+
+        const pc = new RTCPeerConnection(RTC_CONFIG);
+        const remoteStream = new MediaStream();
+
+        sess = {
+          peerId,
+          pc,
+          polite: state.id < peerId,
+          makingOffer: false,
+          ignoreOffer: false,
+          isSettingRemoteAnswerPending: false,
+          iceQueue: [],
+          dc: null,
+          openWaiters: new Set(),
+          audioTransceiver: null,
+          videoTransceiver: null,
+          remoteStream,
+          keepAlive: null
+        };
+        state.rtcSessions.set(peerId, sess);
+
+        sess.keepAlive = setInterval(() => {
+          if (sess.dc?.readyState === 'open') {
+            try { sess.dc.send('{"type":"ping"}'); } catch {}
+          }
+        }, 4500);
+
+        pc.onicecandidate = ({ candidate }) => {
+          if (candidate) sendSignalTo(peerId, { kind: 'rtc-ice', candidate });
+        };
+
+        pc.onnegotiationneeded = async () => {
+          try {
+            if (pc.signalingState !== 'stable') return;
+            sess.makingOffer = true;
+            const offer = await pc.createOffer();
+            if (pc.signalingState !== 'stable') return;
+            await pc.setLocalDescription(offer);
+            sendSignalTo(peerId, { kind: 'rtc-desc', description: pc.localDescription });
+          } catch {} finally {
+            sess.makingOffer = false;
+          }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+          updatePeerConnStatusUI(peerId);
+          if (pc.iceConnectionState === 'failed') {
+            try { pc.restartIce(); } catch {}
+          } else if (pc.iceConnectionState === 'disconnected') {
+            setTimeout(() => {
+              if (pc.iceConnectionState === 'disconnected') {
+                try { pc.restartIce(); } catch {}
+              }
+            }, 3000);
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          updatePeerConnStatusUI(peerId);
+          if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            if (state.call?.peerId === peerId) endCall(false);
+          }
+        };
+
+        pc.ondatachannel = (ev) => {
+          const incomingDc = ev.channel;
+          if (!sess.dc || sess.dc.readyState !== 'open') sess.dc = incomingDc;
+          bindDataChannel(peerId, incomingDc);
+        };
+
+        pc.ontrack = (ev) => {
+          const track = ev.track;
+          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+            remoteStream.addTrack(track);
+          }
+          track.onunmute = () => {
+            if (state.call?.peerId === peerId) attachSessionStreamToCall(sess);
+          };
+          if (state.call?.peerId === peerId) attachSessionStreamToCall(sess);
+        };
+
+        if (createDc) {
+          const dc = pc.createDataChannel('ls-data', { ordered: true });
+          sess.dc = dc;
+          bindDataChannel(peerId, dc);
+        }
+
+        return sess;
+      };
+
+      const connectToPeer = (peerId) => {
+        const existing = state.rtcSessions.get(peerId);
+        if (existing && existing.pc && existing.pc.connectionState !== 'failed' && existing.pc.connectionState !== 'closed') {
+          if (!existing.dc && state.id < peerId) createPeerSession(peerId, true);
+          return existing;
+        }
+        const shouldInitiate = state.id < peerId;
+        const sess = createPeerSession(peerId, shouldInitiate);
+        if (!shouldInitiate) {
+          sendSignalTo(peerId, { kind: 'rtc-poke' });
+          setTimeout(() => {
+            const cur = state.rtcSessions.get(peerId);
+            if (cur && !cur.pc.remoteDescription && !cur.dc) createPeerSession(peerId, true);
+          }, 700);
+        }
+        return sess;
+      };
+
+      const handleRtcSignaling = async (msg) => {
+        const peerId = msg.from;
+        if (!peerId || peerId === state.id) return;
+
+        if (msg.kind === 'rtc-poke') {
+          createPeerSession(peerId, true);
+          return;
+        }
+
+        if (msg.kind === 'sig-pin-verify') {
+          const valid = String(msg.pin) === state.pin;
+          if (valid) {
+            state.inVerified.add(peerId);
+            state.verified.add(peerId);
+            connectToPeer(peerId);
+            syncPeerWorkspaceState(peerId);
+            renderRadarNodes();
+            renderWorkspace();
+          }
+          sendSignalTo(peerId, { kind: 'sig-pin-res', valid });
+          return;
+        }
+
+        if (msg.kind === 'sig-pin-res') {
+          const w = state.pinWaiters.get(peerId);
+          if (w) { state.pinWaiters.delete(peerId); w(Boolean(msg.valid)); }
+          return;
+        }
+
+        if (msg.kind === 'rtc-desc') {
+          const description = msg.description;
+          if (!description) return;
+          const sess = createPeerSession(peerId, false);
+          const pc = sess.pc;
+
+          try {
+            const readyForOffer = !sess.makingOffer && (pc.signalingState === 'stable' || sess.isSettingRemoteAnswerPending);
+            const offerCollision = description.type === 'offer' && !readyForOffer;
+            sess.ignoreOffer = !sess.polite && offerCollision;
+            if (sess.ignoreOffer) return;
+
+            sess.isSettingRemoteAnswerPending = description.type === 'answer';
+            await pc.setRemoteDescription(description);
+            sess.isSettingRemoteAnswerPending = false;
+
+            const transceivers = pc.getTransceivers();
+            const audT = transceivers.find((t) => t.receiver?.track?.kind === 'audio');
+            const vidT = transceivers.find((t) => t.receiver?.track?.kind === 'video');
+            if (audT) sess.audioTransceiver = audT;
+            if (vidT) sess.videoTransceiver = vidT;
+
+            while (sess.iceQueue.length) {
+              const cand = sess.iceQueue.shift();
+              await pc.addIceCandidate(cand).catch(() => {});
+            }
+
+            if (description.type === 'offer') {
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              sendSignalTo(peerId, { kind: 'rtc-desc', description: pc.localDescription });
+            }
+          } catch {
+            sess.isSettingRemoteAnswerPending = false;
+          }
+        } else if (msg.kind === 'rtc-ice' && msg.candidate) {
+          const sess = createPeerSession(peerId, false);
+          try {
+            if (sess.pc.remoteDescription && sess.pc.remoteDescription.type) {
+              await sess.pc.addIceCandidate(msg.candidate);
+            } else {
+              sess.iceQueue.push(msg.candidate);
+            }
+          } catch {}
+        }
+      };
+
+      const ensureOpenDataChannel = (peerId, timeoutMs = 8000) => {
+        const sess = connectToPeer(peerId);
+        if (sess.dc && sess.dc.readyState === 'open') return Promise.resolve(sess.dc);
+
+        return new Promise((resolve, reject) => {
+          const onOpen = (dc) => { clearTimeout(timer); resolve(dc); };
+          const timer = setTimeout(() => { sess.openWaiters.delete(onOpen); reject(new Error('Timeout')); }, timeoutMs);
+          sess.openWaiters.add(onOpen);
+        });
+      };
+
+      const sendJsonToPeer = async (peerId, obj) => {
+        const dc = await ensureOpenDataChannel(peerId);
+        if (dc.readyState !== 'open') throw new Error('Closed');
+        dc.send(JSON.stringify(obj));
+        return dc;
+      };
+
+      const safeSendJson = (peerId, obj) => {
+        const sess = state.rtcSessions.get(peerId);
+        if (sess?.dc?.readyState === 'open') {
+          try { sess.dc.send(JSON.stringify(obj)); return true; } catch {}
+        }
+        return false;
+      };
+
+      /* -----------------------------------------------------------------------
+         8. DISCOVERY BUS
+         ----------------------------------------------------------------------- */
+      const topicForRoom = (room) => `${ROOM_PREFIX}${room}`;
+      const topicForSelfSig = () => `${SIG_PREFIX}${state.id}`;
+
+      const publishPresence = (kind = 'hb') => {
+        const payload = JSON.stringify({
+          kind, id: state.id, code: state.code, devKind: state.kind, room: state.room, ts: Date.now(), nonce: `${state.id}-${Date.now()}-${Math.random()}`
+        });
+        broadcastSignalEnvelope(payload, null);
+      };
+
+      const handleBusMessage = (raw) => {
+        try {
+          const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (!msg || markNonceSeen(msg.nonce)) return;
+
+          if (msg.to) {
+            if (msg.to === state.id && msg.kind) {
+              handleRtcSignaling(msg);
+            }
+            return;
+          }
+
+          if (!msg.id || msg.id === state.id || msg.room !== state.room) return;
+          if (msg.kind === 'bye') {
+            closePeerSession(msg.id);
+            if (state.peers.delete(msg.id)) {
+              if (state.selectedPeerId === msg.id) state.selectedPeerId = null;
+              renderRadarNodes();
+              renderWorkspace();
+            }
+            return;
+          }
+
+          const prev = state.peers.get(msg.id);
+          const isNew = !prev;
+          state.peers.set(msg.id, {
+            id: msg.id,
+            code: (msg.code || 'DEV').slice(0, 3).toUpperCase(),
+            kind: msg.devKind || 'laptop',
+            seen: Date.now()
+          });
+
+          if (isNew || prev.code !== msg.code) {
+            if (state.id < msg.id) connectToPeer(msg.id);
+            renderRadarNodes();
+            renderWorkspace();
+          }
+          if (isNew) publishPresence('hb');
+        } catch {}
+      };
+
+      const initLocalBuses = () => {
+        try {
+          if ('BroadcastChannel' in window) {
+            state.bc = new BroadcastChannel('localsampark-v9');
+            state.bc.onmessage = (e) => handleBusMessage(e.data);
+          }
+        } catch {}
+        window.addEventListener('storage', (e) => {
+          if (e.key === STORAGE_BUS_KEY && e.newValue) handleBusMessage(e.newValue);
+        });
+      };
+
+      const initMqtt = () => {
+        state.mqttClients.forEach((c) => { try { c.end(true); } catch {} });
+        state.mqttClients = [];
+
+        if (typeof window.mqtt === 'undefined') {
+          setStatus(true);
+          publishPresence('hb');
+          return;
+        }
+
+        BROKERS.forEach((url, idx) => {
+          try {
+            const client = window.mqtt.connect(url, {
+              clientId: `${state.id}-b${idx}-${Math.random().toString(36).slice(2, 5)}`,
+              clean: true,
+              connectTimeout: 5000,
+              reconnectPeriod: 3000
+            });
+            state.mqttClients.push(client);
+
+            client.on('connect', () => {
+              setStatus(true);
+              client.subscribe([topicForRoom(state.room), topicForSelfSig()], { qos: 0 }, () => publishPresence('hb'));
+            });
+            client.on('message', (_, buf) => handleBusMessage(buf.toString()));
+            client.on('error', () => {
+              if (!state.mqttClients.some((c) => c.connected)) setStatus(true);
+            });
+          } catch {}
+        });
+      };
+
+      const switchRoom = (nextRoom) => {
+        const clean = normalizeRoom(nextRoom);
+        if (!clean || clean === state.room) return;
+        publishPresence('bye');
+        for (const pid of state.rtcSessions.keys()) closePeerSession(pid);
+        state.mqttClients.forEach((client) => {
+          try {
+            if (client?.connected) {
+              client.unsubscribe(topicForRoom(state.room));
+              client.subscribe(topicForRoom(clean), { qos: 0 }, () => publishPresence('hb'));
+            }
+          } catch {}
+        });
+        state.room = clean;
+        state.peers.clear();
+        state.verified.clear();
+        state.inVerified.clear();
+        state.pinWaiters.clear();
+        state.offers.clear();
+        state.activeOffer = null;
+        state.selectedPeerId = null;
+        showModal('pinModal', false);
+        showModal('offerModal', false);
+        renderRadarNodes();
+        renderWorkspace();
+        syncHeaderAndSelf();
+        try { history.replaceState(null, '', clean === PUBLIC_ROOM ? location.pathname + location.search : `#${clean}`); } catch {}
+        publishPresence('hb');
+        toast(clean === PUBLIC_ROOM ? 'Public' : `Room ${clean}`);
+      };
+
+      /* -----------------------------------------------------------------------
+         9. VAULT, BOARD & NOTES ENGINES
+         ----------------------------------------------------------------------- */
+      const updateVaultBadge = (peerId) => {
+        const files = (state.chats.get(peerId) || []).filter((m) => m.fileInfo);
+        $('vaultCountBadge').textContent = String(files.length);
+      };
+
+      const renderVaultView = () => {
+        const peerId = state.selectedPeerId;
+        const listEl = $('vaultList');
+        if (!peerId || !listEl) return;
+        let items = (state.chats.get(peerId) || []).filter((m) => m.fileInfo);
+        if (state.vaultFilter === 'media') {
+          items = items.filter((m) => /\.(png|jpe?g|gif|webp|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a|aac)$/i.test(m.fileInfo.name));
+        } else if (state.vaultFilter === 'docs') {
+          items = items.filter((m) => !/\.(png|jpe?g|gif|webp|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a|aac)$/i.test(m.fileInfo.name));
+        }
+
+        if (!items.length) {
+          listEl.innerHTML = `<div class="h-full min-h-[180px] flex flex-col items-center justify-center text-center opacity-60"><p class="text-xs font-bold">No files yet</p></div>`;
+          return;
+        }
+
+        listEl.innerHTML = '';
+        items.slice().reverse().forEach((m) => {
+          const { name, size, url } = m.fileInfo;
+          const row = document.createElement('div');
+          row.className = 'glass rounded-2xl p-3 flex items-center justify-between gap-3';
+          row.innerHTML = `
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-9 h-9 rounded-xl accent-soft grid place-items-center shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+              </span>
+              <div class="min-w-0">
+                <p class="text-xs font-bold truncate">${esc(name)}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">${fmtBytes(size)} &bull; ${esc(m.time)}</p>
+              </div>
+            </div>
+            ${url ? `<a href="${url}" download="${esc(name.split('/').pop())}" class="px-3 py-1.5 rounded-xl accent-bg text-xs font-bold shrink-0">Save</a>` : '<span class="text-[11px] font-bold text-emerald-500 shrink-0">Sent</span>'}
+          `;
+          listEl.appendChild(row);
+        });
+      };
+
+      const LOGICAL_W = 1600, LOGICAL_H = 1000;
+      const wbState = {
+        tool: 'pen',
+        color: '#0ea5e9',
+        size: 4,
+        drawing: false,
+        activeStroke: null,
+        remoteStrokes: new Map(),
+        remoteLaser: null,
+        laserTimer: null,
+        rafPending: false
+      };
+
+      const getPeerBoard = (peerId) => {
+        if (!state.boards.has(peerId)) state.boards.set(peerId, { strokes: [], bg: 'grid' });
+        return state.boards.get(peerId);
+      };
+
+      const drawStrokeOnCtx = (ctx, s, w, h) => {
+        if (!s || !s.points || !s.points.length) return;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const scale = w / LOGICAL_W;
+        ctx.lineWidth = Math.max(1.5, (s.size || 4) * scale);
+
+        if (s.tool === 'eraser') {
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.strokeStyle = 'rgba(0,0,0,1)';
+          ctx.lineWidth = Math.max(12, (s.size || 4) * 3.2 * scale);
+        } else if (s.tool === 'marker') {
+          ctx.globalAlpha = 0.35;
+          ctx.strokeStyle = s.color || '#0ea5e9';
+          ctx.lineWidth = Math.max(10, (s.size || 4) * 2.8 * scale);
+        } else {
+          ctx.strokeStyle = s.color || '#0ea5e9';
+        }
+
+        const p0 = s.points[0];
+        const pLast = s.points[s.points.length - 1];
+        ctx.beginPath();
+
+        if (s.tool === 'line') {
+          ctx.moveTo(p0.x * w, p0.y * h);
+          ctx.lineTo(pLast.x * w, pLast.y * h);
+        } else if (s.tool === 'rect') {
+          ctx.strokeRect(p0.x * w, p0.y * h, (pLast.x - p0.x) * w, (pLast.y - p0.y) * h);
+          ctx.restore();
+          return;
+        } else if (s.tool === 'circle') {
+          const rx = Math.abs(pLast.x - p0.x) * w * 0.5;
+          const ry = Math.abs(pLast.y - p0.y) * h * 0.5;
+          const cx = ((p0.x + pLast.x) * 0.5) * w;
+          const cy = ((p0.y + pLast.y) * 0.5) * h;
+          ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+        } else {
+          ctx.moveTo(p0.x * w, p0.y * h);
+          if (s.points.length === 1) {
+            ctx.lineTo(p0.x * w + 0.1, p0.y * h + 0.1);
+          } else if (s.points.length === 2) {
+            ctx.lineTo(s.points[1].x * w, s.points[1].y * h);
+          } else {
+            for (let i = 1; i < s.points.length - 1; i++) {
+              const xc = ((s.points[i].x + s.points[i + 1].x) * 0.5) * w;
+              const yc = ((s.points[i].y + s.points[i + 1].y) * 0.5) * h;
+              ctx.quadraticCurveTo(s.points[i].x * w, s.points[i].y * h, xc, yc);
+            }
+            ctx.lineTo(pLast.x * w, pLast.y * h);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      const renderBoardCanvas = () => {
+        const canvas = $('wbCanvas');
+        const peerId = state.selectedPeerId;
+        if (!canvas || !peerId || canvas.width === 0) return;
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+        const board = getPeerBoard(peerId);
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        ctx.fillStyle = isDark ? '#0b1220' : '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+
+        if (board.bg === 'grid') {
+          ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
+          ctx.lineWidth = 1;
+          const step = Math.max(18, w / 32);
+          for (let x = step; x < w; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+          for (let y = step; y < h; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+        } else if (board.bg === 'dots') {
+          ctx.fillStyle = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.16)';
+          const step = Math.max(18, w / 32);
+          for (let x = step; x < w; x += step) {
+            for (let y = step; y < h; y += step) ctx.fillRect(x, y, 1.5, 1.5);
+          }
+        }
+
+        const inkCanvas = document.createElement('canvas');
+        inkCanvas.width = canvas.width;
+        inkCanvas.height = canvas.height;
+        const inkCtx = inkCanvas.getContext('2d');
+        inkCtx.scale(dpr, dpr);
+
+        board.strokes.forEach((s) => drawStrokeOnCtx(inkCtx, s, w, h));
+        wbState.remoteStrokes.forEach((s) => drawStrokeOnCtx(inkCtx, s, w, h));
+        if (wbState.activeStroke) drawStrokeOnCtx(inkCtx, wbState.activeStroke, w, h);
+
+        ctx.drawImage(inkCanvas, 0, 0, w, h);
+
+        if (wbState.remoteLaser) {
+          const lx = wbState.remoteLaser.x * w;
+          const ly = wbState.remoteLaser.y * h;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, 12, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(lx, ly, 5, 0, Math.PI * 2);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      };
+
+      const scheduleBoardRender = () => {
+        if (wbState.rafPending) return;
+        wbState.rafPending = true;
+        requestAnimationFrame(() => { wbState.rafPending = false; renderBoardCanvas(); });
+      };
+
+      const resizeAndRedrawBoard = () => {
+        const wrap = $('wbCanvasWrap'), canvas = $('wbCanvas');
+        if (!wrap || !canvas || $('viewBoard').classList.contains('hidden')) return;
+        const rect = wrap.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 20) return;
+        const availW = Math.max(240, rect.width - 16);
+        const availH = Math.max(180, rect.height - 16);
+        const aspect = LOGICAL_W / LOGICAL_H;
+        let cssW = availW, cssH = availW / aspect;
+        if (cssH > availH) { cssH = availH; cssW = availH * aspect; }
+        const dpr = window.devicePixelRatio || 1;
+        canvas.style.width = `${Math.floor(cssW)}px`;
+        canvas.style.height = `${Math.floor(cssH)}px`;
+        canvas.width = Math.floor(cssW * dpr);
+        canvas.height = Math.floor(cssH * dpr);
+        renderBoardCanvas();
+      };
+
+      if ('ResizeObserver' in window) {
+        new ResizeObserver(() => {
+          if (state.activeTab === 'board') resizeAndRedrawBoard();
+        }).observe($('wbCanvasWrap'));
+      }
+
+      const syncPadView = () => {
+        const peerId = state.selectedPeerId;
+        if (!peerId) return;
+        const editor = $('padEditor');
+        const txt = state.pads.get(peerId) || '';
+        if (editor.value !== txt) {
+          const start = editor.selectionStart, end = editor.selectionEnd;
+          editor.value = txt;
+          try { editor.setSelectionRange(Math.min(start, txt.length), Math.min(end, txt.length)); } catch {}
+        }
+        const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+        $('padStats').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+      };
+
+      const syncPeerWorkspaceState = (peerId) => {
+        const board = getPeerBoard(peerId);
+        if (board.strokes.length) safeSendJson(peerId, { type: 'wb-sync', strokes: board.strokes, bg: board.bg });
+        const padTxt = state.pads.get(peerId);
+        if (padTxt) safeSendJson(peerId, { type: 'pad-sync', text: padTxt, rev: state.padRevs.get(peerId) || 1 });
+      };
+
+      /* -----------------------------------------------------------------------
+         10. WORKSPACE TABS & CHAT RENDERING
+         ----------------------------------------------------------------------- */
+      const switchWorkspaceTab = (tabName) => {
+        state.activeTab = tabName;
+        document.querySelectorAll('.ws-tab').forEach((b) => {
+          const active = b.dataset.wstab === tabName;
+          b.classList.toggle('accent-bg', active);
+          b.classList.toggle('hover:bg-slate-500/10', !active);
+        });
+        $('viewChat').classList.toggle('hidden', tabName !== 'chat');
+        $('viewBoard').classList.toggle('hidden', tabName !== 'board');
+        $('viewPad').classList.toggle('hidden', tabName !== 'pad');
+        $('viewVault').classList.toggle('hidden', tabName !== 'vault');
+
+        if (tabName === 'board') {
+          $('boardLiveDot').classList.add('hidden');
+          if (state.selectedPeerId) $('wbBgSelect').value = getPeerBoard(state.selectedPeerId).bg;
+          requestAnimationFrame(resizeAndRedrawBoard);
+          if (state.selectedPeerId && state.verified.has(state.selectedPeerId)) {
+            sendJsonToPeer(state.selectedPeerId, { type: 'wb-req' }).catch(() => {});
+          }
+        } else if (tabName === 'pad') {
+          $('padLiveDot').classList.add('hidden');
+          syncPadView();
+        } else if (tabName === 'vault') {
+          renderVaultView();
+        }
+      };
+
+      const openPeerWorkspace = (peerId, promptIfLocked = true) => {
+        if (!state.peers.has(peerId)) return;
+        state.selectedPeerId = peerId;
+        state.unread.delete(peerId);
+        state.replyTo = null;
+        $('replyBanner').classList.add('hidden');
+        connectToPeer(peerId);
+        renderRadarNodes();
+        renderWorkspace();
+        if (promptIfLocked && !state.verified.has(peerId)) openPinModal(peerId, null);
+      };
+
+      const pushChatItem = (peerId, fromMe, item) => {
+        if (!state.chats.has(peerId)) state.chats.set(peerId, []);
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const msgObj = { id: item.id || randId(), fromMe, time, reaction: '', ...item };
+        state.chats.get(peerId).push(msgObj);
+        updateVaultBadge(peerId);
+
+        if (state.selectedPeerId === peerId && state.verified.has(peerId)) {
+          renderChatFeed(peerId);
+          if (state.activeTab === 'vault') renderVaultView();
+        } else if (!fromMe) {
+          state.unread.set(peerId, (state.unread.get(peerId) || 0) + 1);
+          renderRadarNodes();
+        }
+        return msgObj;
+      };
+
+      const REACTION_SVGS = {
+        heart: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+        up: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>',
+        check: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+        star: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+      };
+
+      const renderChatFeed = (peerId) => {
+        const feed = $('wsChatFeed');
+        const list = state.chats.get(peerId) || [];
+        feed.innerHTML = '';
+
+        if (!list.length) {
+          feed.innerHTML = `<div class="h-full flex items-center justify-center text-center opacity-50"><p class="text-xs font-semibold">Say hello or drop files</p></div>`;
+          return;
+        }
+
+        list.forEach((m) => {
+          const wrap = document.createElement('div');
+          wrap.className = `msg-anim flex flex-col ${m.fromMe ? 'items-end' : 'items-start'}`;
+
+          const replyHtml = m.replySnippet
+            ? `<div class="mb-1.5 px-2 py-1 rounded-lg bg-black/10 dark:bg-black/25 border-l-2 border-current text-[11px] opacity-90 truncate max-w-full">${esc(m.replySnippet)}</div>`
+            : '';
+
+          let bodyHtml = '';
+          if (m.fileInfo) {
+            const { name, size, url, isVoice } = m.fileInfo;
+            const extMatch = name.split('/').pop().match(/\.([a-zA-Z0-9]{1,8})$/);
+            const extLabel = extMatch ? extMatch[1].toUpperCase() : 'FILE';
+            const isImg = Boolean(url && /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(name));
+            const isVid = Boolean(url && /\.(mp4|webm|mov|mkv)$/i.test(name) && !isVoice);
+            const isAud = Boolean(url && (isVoice || /\.(mp3|wav|ogg|m4a|aac)$/i.test(name)));
+
+            bodyHtml = `
+              <div class="max-w-[88%] sm:max-w-[70%] rounded-2xl p-3 text-xs shadow-sm ${m.fromMe ? 'accent-bg rounded-br-sm' : 'glass rounded-bl-sm'}">
+                ${replyHtml}
+                ${isImg ? `<img src="${url}" alt="${esc(name)}" data-preview-url="${url}" data-preview-name="${esc(name)}" class="chat-img-preview cursor-zoom-in w-full max-h-56 object-cover rounded-xl mb-2" />` : ''}
+                ${isVid ? `<video src="${url}" controls playsinline class="w-full max-h-56 rounded-xl mb-2 bg-black"></video>` : ''}
+                ${isAud ? `<div class="mb-1.5"><p class="text-[11px] font-bold mb-1">${isVoice ? 'Voice Note' : esc(name)}</p><audio src="${url}" controls class="w-56 sm:w-64 h-8"></audio></div>` : `
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-10 h-10 rounded-xl bg-black/10 dark:bg-white/10 grid place-items-center text-[10px] font-black tracking-tight shrink-0">${esc(extLabel)}</span>
+                    <div class="min-w-0 flex-1">
+                      <p class="font-bold truncate">${esc(name)}</p>
+                      <p class="text-[10px] opacity-85">${fmtBytes(size)}</p>
+                    </div>
+                  </div>`}
+                <div class="flex items-center justify-between gap-3 mt-2 pt-1.5 border-t border-current/15 text-[10px]">
+                  <span>${esc(m.time)}</span>
+                  ${url ? `<a href="${url}" download="${esc(name.split('/').pop())}" class="font-extrabold underline">Save</a>` : '<span>Sent</span>'}
+                </div>
+              </div>`;
+          } else {
+            bodyHtml = `
+              <div class="max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm select-text ${m.fromMe ? 'accent-bg rounded-br-sm' : 'glass rounded-bl-sm'}">
+                ${replyHtml}
+                <p class="whitespace-pre-wrap break-words leading-relaxed">${linkify(m.text)}</p>
+                <div class="flex items-center justify-end gap-2.5 mt-1 text-[10px] opacity-85">
+                  <button type="button" class="reply-msg font-bold hover:underline">Reply</button>
+                  <button type="button" class="copy-msg font-bold hover:underline">Copy</button>
+                  <span>${esc(m.time)}</span>
+                </div>
+              </div>`;
+          }
+
+          wrap.innerHTML = bodyHtml + `
+            <div class="flex items-center gap-1 mt-1 px-1">
+              ${m.reaction && REACTION_SVGS[m.reaction] ? `<span class="px-1.5 py-0.5 rounded-full glass accent-text shadow-sm">${REACTION_SVGS[m.reaction]}</span>` : ''}
+              <div class="flex items-center gap-1 opacity-55 hover:opacity-100 transition">
+                ${Object.entries(REACTION_SVGS).map(([rk, svg]) => `<button type="button" data-react="${rk}" class="p-1 rounded hover:bg-slate-500/15">${svg}</button>`).join('')}
+              </div>
+            </div>`;
+
+          wrap.querySelector('.chat-img-preview')?.addEventListener('click', (e) => {
+            openImagePreview(e.currentTarget.dataset.previewUrl, e.currentTarget.dataset.previewName);
+          });
+          wrap.querySelector('.copy-msg')?.addEventListener('click', () => { copyText(m.text); toast('Copied'); });
+          wrap.querySelector('.reply-msg')?.addEventListener('click', () => {
+            state.replyTo = m.text.slice(0, 90);
+            $('replyPreviewText').textContent = state.replyTo;
+            $('replyBanner').classList.remove('hidden');
+            $('wsChatInput').focus();
+          });
+          wrap.querySelectorAll('[data-react]').forEach((rb) => {
+            rb.onclick = () => {
+              m.reaction = m.reaction === rb.dataset.react ? '' : rb.dataset.react;
+              renderChatFeed(peerId);
+              sendJsonToPeer(peerId, { type: 'msg-react', msgId: m.id, reaction: m.reaction }).catch(() => {});
+            };
+          });
+
+          feed.appendChild(wrap);
+        });
+        feed.scrollTop = feed.scrollHeight;
+      };
+
+      /* -----------------------------------------------------------------------
+         11. 3-DIGIT AUTO-VERIFYING PIN MODAL
+         ----------------------------------------------------------------------- */
+      const pinBoxes = Array.from(document.querySelectorAll('.pin-box'));
+      let verifyingPin = false;
+
+      const openPinModal = (peerId, pendingAct = null) => {
+        const peer = state.peers.get(peerId);
+        if (!peer) return;
+        state.pendingAct = { peerId, act: pendingAct };
+        $('pinPeerName').textContent = peer.code;
+        $('pinStatusMsg').textContent = 'Enter 3 digits';
+        $('pinStatusMsg').className = 'text-xs text-slate-500 font-medium';
+        pinBoxes.forEach((b) => { b.value = ''; });
+        showModal('pinModal', true);
+        connectToPeer(peerId);
+        setTimeout(() => pinBoxes[0]?.focus(), 60);
+      };
+
+      const verifyPinOverAnyChannel = (peerId, code) => new Promise((resolve, reject) => {
+        const sendAttempt = () => {
+          safeSendJson(peerId, { type: 'pin-verify', pin: code });
+          sendSignalTo(peerId, { kind: 'sig-pin-verify', pin: code });
+        };
+
+        const retryTimer = setInterval(sendAttempt, 800);
+        const timer = setTimeout(() => {
+          clearInterval(retryTimer);
+          state.pinWaiters.delete(peerId);
+          reject(new Error('Timeout'));
+        }, 7000);
+
+        state.pinWaiters.set(peerId, (ok) => {
+          clearInterval(retryTimer);
+          clearTimeout(timer);
+          resolve(ok);
+        });
+
+        sendAttempt();
+      });
+
+      const runAutoVerify = async () => {
+        if (verifyingPin || !state.pendingAct) return;
+        const code = pinBoxes.map((b) => b.value).join('');
+        if (code.length !== 3) return;
+        verifyingPin = true;
+        const { peerId, act } = state.pendingAct;
+        $('pinStatusMsg').textContent = 'Checking...';
+        $('pinStatusMsg').className = 'text-xs accent-text font-bold';
+
+        try {
+          const valid = await verifyPinOverAnyChannel(peerId, code);
+          if (valid) {
+            SoundFX.success();
+            state.verified.add(peerId);
+            state.inVerified.add(peerId);
+            connectToPeer(peerId);
+            showModal('pinModal', false);
+            renderRadarNodes();
+            renderWorkspace();
+            syncPeerWorkspaceState(peerId);
+            toast('Connected');
+            if (act === 'audio' || act === 'video') startCall(peerId, act);
+            else if (act?.files) sendFiles(peerId, act.files);
+          } else {
+            SoundFX.error();
+            $('pinStatusMsg').textContent = 'Wrong PIN';
+            $('pinStatusMsg').className = 'text-xs text-rose-500 font-bold';
+            $('pinDigits').classList.add('shake');
+            setTimeout(() => $('pinDigits').classList.remove('shake'), 350);
+            pinBoxes.forEach((b) => { b.value = ''; });
+            pinBoxes[0]?.focus();
+          }
+        } catch {
+          SoundFX.error();
+          $('pinStatusMsg').textContent = 'Try again';
+          $('pinStatusMsg').className = 'text-xs text-rose-500 font-bold';
+        } finally {
+          verifyingPin = false;
+        }
+      };
+
+      pinBoxes.forEach((box, i) => {
+        box.addEventListener('input', () => {
+          box.value = box.value.replace(/\D/g, '').slice(0, 1);
+          if (box.value && i < 2) pinBoxes[i + 1].focus();
+          if (pinBoxes.every((b) => b.value.length === 1)) runAutoVerify();
+        });
+        box.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !box.value && i > 0) pinBoxes[i - 1].focus();
+        });
+        box.addEventListener('paste', (e) => {
+          const digits = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 3);
+          if (digits.length === 3) {
+            e.preventDefault();
+            digits.split('').forEach((d, idx) => { pinBoxes[idx].value = d; });
+            pinBoxes[2].focus();
+            runAutoVerify();
+          }
+        });
+      });
+
+      /* -----------------------------------------------------------------------
+         12. UNLIMITED TEXT & VOICE NOTE RECORDER
+         ----------------------------------------------------------------------- */
+      const sendUnlimitedText = async (peerId, text, replySnippet = null) => {
+        if (!text) return;
+        if (!state.verified.has(peerId)) return openPinModal(peerId, null);
+        const msgId = randId();
+        try {
+          if (text.length <= TEXT_CHUNK) {
+            await sendJsonToPeer(peerId, { type: 'text', msgId, text, replySnippet });
+          } else {
+            const total = Math.ceil(text.length / TEXT_CHUNK);
+            for (let idx = 0; idx < total; idx++) {
+              const part = text.slice(idx * TEXT_CHUNK, (idx + 1) * TEXT_CHUNK);
+              await sendJsonToPeer(peerId, { type: 'text-chunk', msgId, idx, total, part, replySnippet });
+            }
+          }
+          pushChatItem(peerId, true, { id: msgId, text, replySnippet });
+        } catch {
+          toast('Reconnecting...', false);
+          connectToPeer(peerId);
+        }
+      };
+
+      let mediaRec = null, recChunks = [], recTimer = null, recStart = 0;
+      const toggleVoiceRecord = async () => {
+        const peerId = state.selectedPeerId;
+        if (!peerId) return;
+        if (!state.verified.has(peerId)) return openPinModal(peerId, null);
+        if (typeof MediaRecorder === 'undefined') return toast('Not supported', false);
+
+        if (mediaRec && mediaRec.state === 'recording') { mediaRec.stop(); return; }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          recChunks = [];
+          mediaRec = new MediaRecorder(stream);
+          mediaRec.ondataavailable = (e) => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+          mediaRec.onstop = () => {
+            clearInterval(recTimer);
+            stream.getTracks().forEach((t) => t.stop());
+            $('voiceRecBtn').classList.remove('bg-rose-600', 'text-white', 'animate-pulse');
+            const detectedMime = mediaRec.mimeType || recChunks[0]?.type || 'audio/webm';
+            const ext = detectedMime.includes('mp4') ? 'm4a' : (detectedMime.includes('ogg') ? 'ogg' : 'webm');
+            const blob = new Blob(recChunks, { type: detectedMime });
+            if (blob.size > 200) {
+              const file = new File([blob], `Voice-${Date.now().toString().slice(-4)}.${ext}`, { type: detectedMime });
+              sendFiles(peerId, [{ file, relPath: file.name, isVoice: true }]);
+            }
+          };
+          mediaRec.start();
+          recStart = Date.now();
+          $('voiceRecBtn').classList.add('bg-rose-600', 'text-white', 'animate-pulse');
+          toast('Recording...');
+          recTimer = setInterval(() => {
+            if (Date.now() - recStart > 180000 && mediaRec?.state === 'recording') mediaRec.stop();
+          }, 1000);
+        } catch {
+          toast('Mic blocked', false);
+        }
+      };
+
+      /* -----------------------------------------------------------------------
+         13. FILE & FOLDER STREAMING WITH EXPLICIT ACCEPTANCE
+         ----------------------------------------------------------------------- */
+      const waitDrain = (dc) => new Promise((resolve) => {
+        if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= HIGH_WATER) return resolve();
+        try { dc.bufferedAmountLowThreshold = LOW_WATER; } catch {}
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          dc.removeEventListener('bufferedamountlow', finish);
+          clearInterval(poll);
+          resolve();
+        };
+        const poll = setInterval(() => {
+          if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= LOW_WATER) finish();
+        }, 4);
+        dc.addEventListener('bufferedamountlow', finish);
+      });
+
+      const updateTxUI = (txId, title, status, pct, cancellable = false) => {
+        let el = $(`tx-${txId}`);
+        if (!el) {
+          el = document.createElement('div');
+          el.id = `tx-${txId}`;
+          el.className = 'glass rounded-2xl p-2.5 text-xs space-y-1.5 shadow-sm';
+          $('txList').appendChild(el);
+        }
+        el.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold truncate">${esc(title)}</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="accent-text font-mono font-bold">${esc(status)}</span>
+              ${cancellable ? `<button type="button" data-cancel="${txId}" class="text-rose-500 font-bold px-1">&times;</button>` : ''}
+            </div>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-500/15 overflow-hidden">
+            <div class="h-full accent-bg transition-all" style="width:${Math.min(100, Math.max(0, pct))}%"></div>
+          </div>`;
+        el.querySelector('[data-cancel]')?.addEventListener('click', () => {
+          const tx = state.outTx.get(txId);
+          if (tx) {
+            tx.cancelled = true;
+            safeSendJson(tx.peerId, { type: 'tx-cancel', txId });
+            state.outTx.delete(txId);
+          }
+          el.remove();
+        });
+      };
+
+      const pumpPeerOutQueue = async (peerId) => {
+        if (state.activeOutPeerSet.has(peerId)) return;
+        const queue = state.outQueueByPeer.get(peerId);
+        if (!queue || !queue.length) return;
+        state.activeOutPeerSet.add(peerId);
+        try {
+          while (queue.length) await streamTx(queue.shift());
+        } finally {
+          state.activeOutPeerSet.delete(peerId);
+        }
+      };
+
+      const sendFiles = async (peerId, entries) => {
+        const list = Array.from(entries || []).map((item) =>
+          item instanceof File ? { file: item, relPath: item.webkitRelativePath || item.name, isVoice: false } : item
+        );
+        const peer = state.peers.get(peerId);
+        if (!list.length || !peer) return;
+        if (!state.verified.has(peerId)) return openPinModal(peerId, { files: list });
+
+        const txId = randId();
+        const meta = list.map((x) => ({ name: x.relPath, size: x.file.size, isVoice: Boolean(x.isVoice) }));
+        const total = list.reduce((s, x) => s + x.file.size, 0);
+        state.outTx.set(txId, { peerId, peerName: peer.code, list, total, sent: 0, startTime: Date.now(), cancelled: false });
+        updateTxUI(txId, `${list.length} item(s) → ${peer.code}`, 'Waiting...', 0, true);
+
+        try {
+          await sendJsonToPeer(peerId, { type: 'file-offer', txId, code: state.code, files: meta, total });
+        } catch {
+          toast('Failed', false);
+          $(`tx-${txId}`)?.remove();
+          state.outTx.delete(txId);
+        }
+      };
+
+      const streamTx = async (txId) => {
+        const tx = state.outTx.get(txId);
+        const dc = tx && state.rtcSessions.get(tx.peerId)?.dc;
+        if (!tx || !dc || dc.readyState !== 'open') return;
+
+        const sctpMax = state.rtcSessions.get(tx.peerId)?.pc?.sctp?.maxMessageSize || FILE_CHUNK;
+        const chunkSize = Math.max(16 * 1024, Math.min(FILE_CHUNK, sctpMax - 256));
+        tx.startTime = Date.now();
+
+        try {
+          let lastUiUpdate = 0;
+          for (const item of tx.list) {
+            if (tx.cancelled) return;
+            const f = item.file;
+            dc.send(JSON.stringify({ type: 'file-meta', txId, name: item.relPath, size: f.size, mime: f.type || 'application/octet-stream', isVoice: Boolean(item.isVoice) }));
+
+            if (f.size === 0) {
+              dc.send(JSON.stringify({ type: 'file-eof', txId }));
+            } else {
+              let off = 0;
+              while (off < f.size) {
+                if (tx.cancelled || dc.readyState !== 'open') return;
+                const blockEnd = Math.min(f.size, off + READ_BLOCK);
+                const blockBuf = await f.slice(off, blockEnd).arrayBuffer();
+                let subOff = 0;
+                while (subOff < blockBuf.byteLength) {
+                  if (tx.cancelled || dc.readyState !== 'open') return;
+                  if (dc.bufferedAmount > HIGH_WATER) await waitDrain(dc);
+                  const sliceEnd = Math.min(blockBuf.byteLength, subOff + chunkSize);
+                  dc.send(blockBuf.slice(subOff, sliceEnd));
+                  const sentNow = sliceEnd - subOff;
+                  subOff = sliceEnd;
+                  off += sentNow;
+                  tx.sent += sentNow;
+
+                  if (Date.now() - lastUiUpdate > 65 || off >= f.size) {
+                    lastUiUpdate = Date.now();
+                    const pct = tx.total ? (tx.sent / tx.total) * 100 : 100;
+                    const elapsed = Math.max(0.05, (Date.now() - tx.startTime) / 1000);
+                    updateTxUI(txId, item.relPath, `${Math.round(pct)}% • ${fmtBytes(tx.sent / elapsed)}/s`, pct, true);
+                  }
+                }
+              }
+              dc.send(JSON.stringify({ type: 'file-eof', txId }));
+            }
+
+            const localUrl = item.isVoice || f.type.startsWith('image/') || f.type.startsWith('video/') ? URL.createObjectURL(f) : null;
+            pushChatItem(tx.peerId, true, { fileInfo: { name: item.relPath, size: f.size, url: localUrl, isVoice: Boolean(item.isVoice) } });
+          }
+          dc.send(JSON.stringify({ type: 'tx-done', txId }));
+          updateTxUI(txId, `Sent to ${tx.peerName}`, 'Done', 100);
+          SoundFX.success();
+          setTimeout(() => $(`tx-${txId}`)?.remove(), 1600);
+        } catch {
+          toast('Interrupted', false);
+          $(`tx-${txId}`)?.remove();
+        } finally {
+          state.outTx.delete(txId);
+        }
+      };
+
+      const onBinaryChunk = (peerId, rawData) => {
+        const txId = state.activeInTxByPeer.get(peerId);
+        const rx = txId && state.inTx.get(txId);
+        if (!rx || !rawData) return;
+        rx.chunks.push(rawData);
+        rx.received += rawData.byteLength || rawData.size || 0;
+
+        if (Date.now() - rx.lastUi > 65 || rx.received >= rx.total) {
+          rx.lastUi = Date.now();
+          const pct = rx.total ? (rx.received / rx.total) * 100 : 100;
+          const elapsed = Math.max(0.05, (Date.now() - rx.startTime) / 1000);
+          updateTxUI(txId, rx.curMeta?.name || 'Receiving...', `${Math.round(pct)}% • ${fmtBytes(rx.received / elapsed)}/s`, pct);
+        }
+      };
+
+      const downloadQueue = [];
+      let drainingDownloads = false;
+      const drainDownloads = () => {
+        if (drainingDownloads || !downloadQueue.length) return;
+        drainingDownloads = true;
+        const { url, baseName } = downloadQueue.shift();
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = baseName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => { drainingDownloads = false; drainDownloads(); }, 160);
+      };
+
+      const saveBlob = (blob, relPath, autoDownload = true) => {
+        const baseName = (relPath || 'file').split('/').pop() || 'file';
+        const url = URL.createObjectURL(blob);
+        if (autoDownload) { downloadQueue.push({ url, baseName }); drainDownloads(); }
+        return url;
+      };
+
+      const showNextPendingOffer = () => {
+        const nextEntry = state.offers.entries().next().value;
+        if (!nextEntry) {
+          state.activeOffer = null;
+          showModal('offerModal', false);
+          return;
+        }
+        const [txId, off] = nextEntry;
+        state.activeOffer = txId;
+        const hasFolder = off.files.some((f) => String(f.name || '').includes('/'));
+        $('offerTitle').textContent = hasFolder ? 'Incoming Folder' : (off.files.length > 1 ? 'Incoming Files' : 'Incoming File');
+        $('offerSender').textContent = off.senderCode;
+        $('offerSummary').textContent = `${off.files.length} item(s) • ${fmtBytes(off.total)}`;
+        $('offerFiles').innerHTML = off.files.slice(0, 25).map((f) =>
+          `<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-500/10 last:border-0">
+            <span class="truncate font-medium">${esc(f.name)}</span>
+            <span class="text-slate-500 shrink-0 font-mono text-[11px]">${fmtBytes(f.size)}</span>
+          </div>`
+        ).join('');
+        showModal('offerModal', true);
+      };
+
+      const acceptOffer = (txId) => {
+        const off = state.offers.get(txId);
+        if (!off) return;
+        state.offers.delete(txId);
+        state.inTx.set(txId, {
+          peerId: off.peerId, sender: off.senderCode, total: off.total, received: 0, startTime: Date.now(), lastUi: 0, curMeta: null, chunks: []
+        });
+        state.activeInTxByPeer.set(off.peerId, txId);
+        updateTxUI(txId, `From ${off.senderCode}`, '0%', 0);
+        safeSendJson(off.peerId, { type: 'file-ok', txId });
+        showNextPendingOffer();
+      };
+
+      const declineOffer = (txId) => {
+        const off = state.offers.get(txId);
+        if (off) {
+          state.offers.delete(txId);
+          safeSendJson(off.peerId, { type: 'file-no', txId });
+        }
+        showNextPendingOffer();
+      };
+
+      const collectDroppedFiles = async (dataTransfer) => {
+        const out = [];
+        const walk = (entry, prefix = '') => new Promise((resolve) => {
+          if (!entry) return resolve();
+          if (entry.isFile) {
+            entry.file((file) => { out.push({ file, relPath: `${prefix}${file.name}` }); resolve(); }, () => resolve());
+          } else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            const readAll = () => reader.readEntries(async (batch) => {
+              if (!batch.length) return resolve();
+              for (const child of batch) await walk(child, `${prefix}${entry.name}/`);
+              readAll();
+            }, () => resolve());
+            readAll();
+          } else resolve();
+        });
+
+        const items = Array.from(dataTransfer?.items || []);
+        if (items.length && items[0].webkitGetAsEntry) {
+          const entries = items.map((it) => it.webkitGetAsEntry()).filter(Boolean);
+          for (const entry of entries) await walk(entry);
+          return out;
+        }
+        return Array.from(dataTransfer?.files || []).map((file) => ({ file, relPath: file.name }));
+      };
+
+      /* -----------------------------------------------------------------------
+         14. VOICE, VIDEO & SCREEN SHARE CALL ENGINE
+         ----------------------------------------------------------------------- */
+      const primeCallMediaElements = () => {
+        const mainVid = $('mainCallVideo');
+        const pipVid = $('pipCallVideo');
+        const aud = $('remoteAudio');
+        mainVid.muted = true;
+        pipVid.muted = true;
+        aud.muted = false;
+        aud.volume = 1;
+        try { mainVid.play().catch(() => {}); } catch {}
+        try { pipVid.play().catch(() => {}); } catch {}
+        try { aud.play().catch(() => {}); } catch {}
+      };
+
+      const getMediaWithFallback = async (callType, facingMode = 'user') => {
+        if (!navigator.mediaDevices?.getUserMedia) return new MediaStream();
+        if (callType === 'video') {
+          try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode } }); }
+          catch {
+            try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+            catch {}
+          }
+        } else {
+          try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+          catch {}
+        }
+        return new MediaStream();
+      };
+
+      const boostVideoSenderBitrate = async (sender, maxBitrate = 2500000) => {
+        if (!sender?.getParameters || !sender?.setParameters) return;
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+          params.encodings[0].maxBitrate = maxBitrate;
+          await sender.setParameters(params);
+        } catch {}
+      };
+
+      const createMixedScreenAudioTrack = (micStream, displayStream) => {
+        const dispAudio = displayStream?.getAudioTracks?.()[0] || null;
+        if (!dispAudio) return { track: null, cleanup: () => {} };
+        const micAudio = micStream?.getAudioTracks?.()[0] || null;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return { track: dispAudio, cleanup: () => {} };
+          const ctx = new AudioCtx();
+          const dest = ctx.createMediaStreamDestination();
+          ctx.createMediaStreamSource(new MediaStream([dispAudio])).connect(dest);
+          if (micAudio) {
+            ctx.createMediaStreamSource(new MediaStream([micAudio])).connect(dest);
+          }
+          const mixed = dest.stream.getAudioTracks()[0] || dispAudio;
+          return { track: mixed, cleanup: () => { try { ctx.close(); } catch {} } };
+        } catch {
+          return { track: dispAudio, cleanup: () => {} };
+        }
+      };
+
+      const toggleCallHud = (forceShow = null) => {
+        const modal = $('callModal');
+        if (!modal || modal.classList.contains('hidden')) return;
+        const hide = forceShow === null ? !modal.classList.contains('hud-hidden') : !forceShow;
+        modal.classList.toggle('hud-hidden', hide);
+      };
+
+      const appendInCallChatBubble = (fromMe, text) => {
+        const list = $('inCallChatList');
+        if (!list) return;
+        const row = document.createElement('div');
+        row.className = `flex ${fromMe ? 'justify-end' : 'justify-start'}`;
+        row.innerHTML = `<div class="max-w-[85%] px-3 py-1.5 rounded-2xl break-words ${fromMe ? 'accent-bg text-white' : 'bg-white/15 text-slate-100'}">${esc(text)}</div>`;
+        list.appendChild(row);
+        list.scrollTop = list.scrollHeight;
+      };
+
+      const syncCallStatusIndicators = () => {
+        const c = state.call;
+        if (!c) return;
+        $('remoteMutedBadge').classList.toggle('hidden', !c.remoteMuted);
+        $('callCenterAvatar').textContent = c.peerCode || '---';
+        $('audioStageLabel').textContent = c.remoteMuted ? 'Muted' : 'Voice';
+      };
+
+      const updateCallSignalMonitor = async () => {
+        const c = state.call;
+        if (!c) return;
+        const sess = state.rtcSessions.get(c.peerId);
+        const bars = document.querySelectorAll('#callSignalBars .sig-bar');
+        if (!sess?.pc || !bars.length) return;
+        try {
+          const stats = await sess.pc.getStats();
+          let rttMs = 0;
+          stats.forEach((r) => {
+            if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded') && typeof r.currentRoundTripTime === 'number') {
+              rttMs = Math.round(r.currentRoundTripTime * 1000);
+            }
+          });
+          const level = rttMs === 0 ? 3 : (rttMs < 130 ? 3 : (rttMs < 320 ? 2 : 1));
+          const color = level === 3 ? 'bg-emerald-400' : (level === 2 ? 'bg-amber-400' : 'bg-rose-400');
+          bars.forEach((b, idx) => {
+            b.className = `sig-bar w-1 rounded-full ${idx === 0 ? 'h-1.5' : (idx === 1 ? 'h-2' : 'h-3')} ${idx < level ? color : 'bg-white/25'}`;
+          });
+        } catch {}
+      };
+
+      const applySlotMedia = (videoEl, stream, isScreen, shouldMirror, fitMode = 'fill') => {
+        if (!videoEl) return;
+        if (stream && videoEl.srcObject !== stream) videoEl.srcObject = stream;
+        videoEl.muted = true;
+        videoEl.classList.toggle('mirror', Boolean(shouldMirror));
+        const useContain = isScreen ? (fitMode !== 'fill') : (fitMode === 'fit');
+        videoEl.classList.toggle('object-contain', useContain);
+        videoEl.classList.toggle('object-cover', !useContain);
+        try { videoEl.play().catch(() => {}); } catch {}
+      };
+
+      const renderCallVideoSlots = () => {
+        const c = state.call;
+        if (!c) return;
+        syncCallStatusIndicators();
+        const sess = state.rtcSessions.get(c.peerId);
+        const remStream = sess?.remoteStream || null;
+        const localHasVid = Boolean(c.localStream?.getVideoTracks().some((t) => t.readyState === 'live'));
+        const remoteHasVid = Boolean(c.remoteVideoActive || remStream?.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted));
+
+        const anyVideo = localHasVid || remoteHasVid;
+        const anyScreen = Boolean((localHasVid && c.localIsScreen) || (remoteHasVid && c.remoteIsScreen));
+
+        $('callModeBadge').textContent = anyScreen ? 'Screen' : (anyVideo ? 'Video' : 'Voice');
+
+        const flipBtn = $('flipCamBtn');
+        const showFlip = localHasVid && !c.localIsScreen;
+        flipBtn.classList.toggle('hidden', !showFlip);
+        flipBtn.classList.toggle('flex', showFlip);
+
+        $('fitFillBtn').classList.toggle('hidden', !anyVideo);
+        $('fitFillBtn').textContent = c.fitMode === 'fit' ? 'Fit' : 'Fill';
+
+        const camOn = localHasVid && !c.localIsScreen;
+        $('switchIconWrap').classList.toggle('bg-sky-500', camOn);
+        $('switchIconWrap').classList.toggle('bg-white/15', !camOn);
+        $('switchLabel').textContent = camOn ? 'Cam Off' : 'Camera';
+
+        $('screenIconWrap').classList.toggle('bg-emerald-500', Boolean(c.localIsScreen));
+        $('screenIconWrap').classList.toggle('bg-white/15', !c.localIsScreen);
+        $('screenLabel').textContent = c.localIsScreen ? 'Stop' : 'Screen';
+
+        const mainVid = $('mainCallVideo');
+        const pipWrap = $('pipVideoWrap');
+        const pipVid = $('pipCallVideo');
+        const audioStage = $('audioStage');
+
+        if (!anyVideo) {
+          mainVid.classList.add('hidden');
+          pipWrap.classList.add('hidden');
+          audioStage.classList.remove('hidden');
+          return;
+        }
+
+        audioStage.classList.add('hidden');
+        mainVid.classList.remove('hidden');
+
+        const localMirror = !c.localIsScreen && c.facingMode === 'user';
+
+        if (localHasVid && remoteHasVid) {
+          pipWrap.classList.remove('hidden');
+          if (c.swapped) {
+            applySlotMedia(mainVid, c.localStream, Boolean(c.localIsScreen), localMirror, c.fitMode);
+            applySlotMedia(pipVid, remStream, Boolean(c.remoteIsScreen), false, c.remoteIsScreen ? 'fit' : 'fill');
+            $('pipVideoLabel').textContent = c.peerCode || 'Peer';
+          } else {
+            applySlotMedia(mainVid, remStream, Boolean(c.remoteIsScreen), false, c.fitMode);
+            applySlotMedia(pipVid, c.localStream, Boolean(c.localIsScreen), localMirror, c.localIsScreen ? 'fit' : 'fill');
+            $('pipVideoLabel').textContent = c.localIsScreen ? 'Screen' : 'You';
+          }
+        } else if (remoteHasVid) {
+          pipWrap.classList.add('hidden');
+          c.swapped = false;
+          applySlotMedia(mainVid, remStream, Boolean(c.remoteIsScreen), false, c.fitMode);
+        } else {
+          pipWrap.classList.add('hidden');
+          c.swapped = false;
+          applySlotMedia(mainVid, c.localStream, Boolean(c.localIsScreen), localMirror, c.fitMode);
+        }
+      };
+
+      const attachSessionStreamToCall = (sess) => {
+        if (!sess || !sess.remoteStream) return;
+        const rem = sess.remoteStream;
+
+        try {
+          sess.pc.getReceivers().forEach((r) => {
+            if (r.track && !rem.getTracks().some((t) => t.id === r.track.id)) rem.addTrack(r.track);
+          });
+        } catch {}
+
+        const audEl = $('remoteAudio');
+        if (audEl.srcObject !== rem) audEl.srcObject = rem;
+        audEl.muted = false;
+        audEl.volume = 1;
+
+        audEl.play()
+          .then(() => $('unmuteAudioFallbackBtn').classList.add('hidden'))
+          .catch(() => $('unmuteAudioFallbackBtn').classList.remove('hidden'));
+
+        renderCallVideoSlots();
+      };
+
+      const applyLocalTracksToSession = async (sess, stream) => {
+        const audioTrack = stream?.getAudioTracks()[0] || null;
+        const videoTrack = stream?.getVideoTracks()[0] || null;
+        const transceivers = sess.pc.getTransceivers();
+
+        if (!sess.audioTransceiver) {
+          sess.audioTransceiver = transceivers.find((t) => t.receiver?.track?.kind === 'audio')
+            || sess.pc.addTransceiver('audio', { direction: 'sendrecv' });
+        }
+        if (!sess.videoTransceiver) {
+          sess.videoTransceiver = transceivers.find((t) => t.receiver?.track?.kind === 'video')
+            || sess.pc.addTransceiver('video', { direction: 'sendrecv' });
+        }
+
+        sess.audioTransceiver.direction = 'sendrecv';
+        sess.videoTransceiver.direction = 'sendrecv';
+        await sess.audioTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
+        await sess.videoTransceiver.sender.replaceTrack(videoTrack).catch(() => {});
+        if (videoTrack) await boostVideoSenderBitrate(sess.videoTransceiver.sender, 2200000);
+      };
+
+      const startCallTimer = () => {
+        const start = Date.now();
+        return setInterval(() => {
+          const sec = Math.floor((Date.now() - start) / 1000);
+          const formatted = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+          $('callTimer').textContent = formatted;
+          $('miniCallTimer').textContent = formatted;
+        }, 1000);
+      };
+
+      const setCallMinimized = (min) => {
+        if (!state.call) return;
+        state.callMinimized = min;
+        showModal('callModal', !min);
+        $('miniCallBar').classList.toggle('hidden', !min);
+      };
+
+      const resetPipPosition = () => {
+        const pip = $('pipVideoWrap');
+        if (!pip) return;
+        pip.style.left = '';
+        pip.style.top = '';
+        pip.style.right = '0.85rem';
+        pip.style.bottom = '7rem';
+      };
+
+      const startCall = async (peerId, callType) => {
+        const peer = state.peers.get(peerId);
+        if (!peer || state.call) return;
+        if (!state.verified.has(peerId)) return openPinModal(peerId, callType);
+
+        primeCallMediaElements();
+        resetPipPosition();
+        $('callModal').classList.remove('hud-hidden');
+        $('inCallChatDrawer').classList.add('hidden');
+        $('inCallChatList').innerHTML = '';
+
+        const callId = randId();
+        $('callPeerName').textContent = peer.code;
+        $('miniCallName').textContent = peer.code;
+        $('callTimer').textContent = 'Calling...';
+        $('miniCallTimer').textContent = 'Calling...';
+        state.callMinimized = false;
+        $('miniCallBar').classList.add('hidden');
+        showModal('callModal', true);
+        SoundFX.startBack();
+
+        const ringTimeout = setTimeout(() => {
+          if (state.call?.callId === callId && !state.call.timer) {
+            endCall(true);
+            toast('No answer', false);
+          }
+        }, 45000);
+
+        try {
+          const sess = connectToPeer(peerId);
+          const stream = await getMediaWithFallback(callType, 'user');
+          const hasVid = stream.getVideoTracks().length > 0;
+
+          state.call = {
+            callId,
+            peerId,
+            peerCode: peer.code,
+            callType,
+            facingMode: 'user',
+            deviceIndex: 0,
+            localStream: stream,
+            timer: null,
+            ringTimeout,
+            statsTimer: setInterval(updateCallSignalMonitor, 2500),
+            muted: false,
+            remoteMuted: false,
+            localIsScreen: false,
+            screenAudioCleanup: null,
+            wasVideoBeforeScreen: false,
+            remoteVideoActive: false,
+            remoteIsScreen: false,
+            swapped: false,
+            fitMode: 'fill'
+          };
+          renderCallVideoSlots();
+          await applyLocalTracksToSession(sess, stream);
+          attachSessionStreamToCall(sess);
+
+          await sendJsonToPeer(peerId, { type: 'call-req', callId, callType, hasVideo: hasVid, isScreen: false, code: state.code });
+        } catch {
+          clearTimeout(ringTimeout);
+          endCall(false);
+          toast('Call failed', false);
+        }
+      };
+
+      const switchCallMode = async () => {
+        const c = state.call;
+        if (!c) return;
+        primeCallMediaElements();
+        const sess = connectToPeer(c.peerId);
+        const currentlyCamera = c.localStream.getVideoTracks().length > 0 && !c.localIsScreen;
+
+        if (currentlyCamera) {
+          c.localStream.getVideoTracks().forEach((t) => { t.stop(); c.localStream.removeTrack(t); });
+          c.localIsScreen = false;
+          if (!c.remoteIsScreen) c.fitMode = 'fill';
+          if (sess.videoTransceiver?.sender) await sess.videoTransceiver.sender.replaceTrack(null).catch(() => {});
+          renderCallVideoSlots();
+          safeSendJson(c.peerId, { type: 'call-video-state', callId: c.callId, active: false, isScreen: false });
+        } else {
+          if (!navigator.mediaDevices?.getUserMedia) { toast('Camera unavailable', false); return; }
+          try {
+            if (c.localIsScreen && c.screenAudioCleanup) {
+              c.screenAudioCleanup();
+              c.screenAudioCleanup = null;
+              const micTrack = c.localStream.getAudioTracks()[0] || null;
+              if (sess.audioTransceiver?.sender) await sess.audioTransceiver.sender.replaceTrack(micTrack).catch(() => {});
+            }
+            const camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: c.facingMode }, audio: false });
+            const vt = camStream.getVideoTracks()[0];
+            if (!vt) throw new Error('No camera');
+            c.localStream.getVideoTracks().forEach((t) => { t.stop(); c.localStream.removeTrack(t); });
+            c.localStream.addTrack(vt);
+            c.localIsScreen = false;
+            if (!c.remoteIsScreen) c.fitMode = 'fill';
+            if (!sess.videoTransceiver) {
+              sess.videoTransceiver = sess.pc.getTransceivers().find((t) => t.receiver?.track?.kind === 'video')
+                || sess.pc.addTransceiver('video', { direction: 'sendrecv' });
+            }
+            sess.videoTransceiver.direction = 'sendrecv';
+            await sess.videoTransceiver.sender.replaceTrack(vt).catch(() => {});
+            await boostVideoSenderBitrate(sess.videoTransceiver.sender, 2200000);
+            renderCallVideoSlots();
+            safeSendJson(c.peerId, { type: 'call-video-state', callId: c.callId, active: true, isScreen: false });
+          } catch {
+            toast('Camera unavailable', false);
+          }
+        }
+      };
+
+      const flipCamera = async () => {
+        const c = state.call;
+        if (!c?.localStream?.getVideoTracks().length || c.localIsScreen || !navigator.mediaDevices?.getUserMedia) return;
+        const sess = connectToPeer(c.peerId);
+        const oldTrack = c.localStream.getVideoTracks()[0];
+        const prevFacing = c.facingMode;
+        const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
+
+        try {
+          if (oldTrack) oldTrack.stop();
+
+          let newStream = null;
+          const devices = navigator.mediaDevices.enumerateDevices ? await navigator.mediaDevices.enumerateDevices().catch(() => []) : [];
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+
+          if (videoInputs.length > 1) {
+            c.deviceIndex = ((c.deviceIndex || 0) + 1) % videoInputs.length;
+            const targetDevice = videoInputs[c.deviceIndex];
+            try {
+              newStream = await navigator.mediaDevices.getUserMedia({
+                video: { deviceId: { exact: targetDevice.deviceId } },
+                audio: false
+              });
+              c.facingMode = /back|rear|environment/i.test(targetDevice.label || '') ? 'environment' : nextFacing;
+            } catch {
+              newStream = null;
+            }
+          }
+
+          if (!newStream) {
+            try {
+              newStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { exact: nextFacing } },
+                audio: false
+              });
+            } catch {
+              newStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: nextFacing },
+                audio: false
+              });
+            }
+            c.facingMode = nextFacing;
+          }
+
+          const newTrack = newStream.getVideoTracks()[0];
+          if (!newTrack) throw new Error('No camera track');
+
+          if (oldTrack) c.localStream.removeTrack(oldTrack);
+          c.localStream.addTrack(newTrack);
+          if (sess.videoTransceiver?.sender) await sess.videoTransceiver.sender.replaceTrack(newTrack).catch(() => {});
+          renderCallVideoSlots();
+        } catch {
+          try {
+            const fallback = await navigator.mediaDevices.getUserMedia({ video: { facingMode: prevFacing }, audio: false });
+            const fbTrack = fallback.getVideoTracks()[0];
+            if (fbTrack) {
+              if (oldTrack) c.localStream.removeTrack(oldTrack);
+              c.localStream.addTrack(fbTrack);
+              if (sess.videoTransceiver?.sender) await sess.videoTransceiver.sender.replaceTrack(fbTrack).catch(() => {});
+              renderCallVideoSlots();
+            }
+          } catch {}
+          toast('Cannot flip camera', false);
+        }
+      };
+
+      const stopScreenShare = async () => {
+        const c = state.call;
+        if (!c || !c.localIsScreen) return;
+        const sess = connectToPeer(c.peerId);
+        c.localStream.getVideoTracks().forEach((t) => { t.stop(); c.localStream.removeTrack(t); });
+        c.localIsScreen = false;
+        if (c.screenAudioCleanup) {
+          c.screenAudioCleanup();
+          c.screenAudioCleanup = null;
+        }
+        const micTrack = c.localStream.getAudioTracks()[0] || null;
+        if (sess.audioTransceiver?.sender) await sess.audioTransceiver.sender.replaceTrack(micTrack).catch(() => {});
+        if (!c.remoteIsScreen) c.fitMode = 'fill';
+
+        if (c.wasVideoBeforeScreen) {
+          c.wasVideoBeforeScreen = false;
+          await switchCallMode();
+        } else {
+          if (sess.videoTransceiver?.sender) await sess.videoTransceiver.sender.replaceTrack(null).catch(() => {});
+          renderCallVideoSlots();
+          safeSendJson(c.peerId, { type: 'call-video-state', callId: c.callId, active: false, isScreen: false });
+        }
+      };
+
+      const shareScreen = async () => {
+        const c = state.call;
+        if (!c) return;
+        if (c.localIsScreen) { await stopScreenShare(); return; }
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          toast('Not supported on this browser', false);
+          return;
+        }
+        const sess = connectToPeer(c.peerId);
+        try {
+          let disp;
+          try {
+            disp = await navigator.mediaDevices.getDisplayMedia({
+              video: { frameRate: { ideal: 30, max: 60 } },
+              audio: true
+            });
+          } catch {
+            disp = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          }
+          const st = disp.getVideoTracks()[0];
+          if (!st) return;
+          try { st.contentHint = 'detail'; } catch {}
+          c.wasVideoBeforeScreen = c.localStream.getVideoTracks().length > 0 && !c.localIsScreen;
+          c.localStream.getVideoTracks().forEach((t) => { t.stop(); c.localStream.removeTrack(t); });
+          c.localStream.addTrack(st);
+          c.localIsScreen = true;
+          c.fitMode = 'fit';
+
+          if (c.screenAudioCleanup) { c.screenAudioCleanup(); c.screenAudioCleanup = null; }
+          const mixedAudio = createMixedScreenAudioTrack(c.localStream, disp);
+          if (mixedAudio.track && sess.audioTransceiver?.sender) {
+            c.screenAudioCleanup = mixedAudio.cleanup;
+            await sess.audioTransceiver.sender.replaceTrack(mixedAudio.track).catch(() => {});
+          }
+
+          if (!sess.videoTransceiver) {
+            sess.videoTransceiver = sess.pc.getTransceivers().find((t) => t.receiver?.track?.kind === 'video')
+              || sess.pc.addTransceiver('video', { direction: 'sendrecv' });
+          }
+          sess.videoTransceiver.direction = 'sendrecv';
+          await sess.videoTransceiver.sender.replaceTrack(st).catch(() => {});
+          await boostVideoSenderBitrate(sess.videoTransceiver.sender, 4000000);
+
+          renderCallVideoSlots();
+          safeSendJson(c.peerId, { type: 'call-video-state', callId: c.callId, active: true, isScreen: true });
+          st.onended = () => { if (state.call?.localIsScreen) stopScreenShare(); };
+        } catch {}
+      };
+
+      const endCall = (notify = true) => {
+        SoundFX.stopRing();
+        SoundFX.stopBack();
+        const c = state.call;
+        state.call = null;
+        state.callMinimized = false;
+        $('miniCallBar').classList.add('hidden');
+        $('unmuteAudioFallbackBtn').classList.add('hidden');
+        $('inCallChatDrawer').classList.add('hidden');
+        $('callModal').classList.remove('hud-hidden');
+        if (c) {
+          clearTimeout(c.ringTimeout);
+          clearInterval(c.timer);
+          clearInterval(c.statsTimer);
+          if (c.screenAudioCleanup) { c.screenAudioCleanup(); c.screenAudioCleanup = null; }
+          c.localStream?.getTracks().forEach((t) => t.stop());
+          const sess = state.rtcSessions.get(c.peerId);
+          if (sess) {
+            sess.audioTransceiver?.sender?.replaceTrack(null).catch(() => {});
+            sess.videoTransceiver?.sender?.replaceTrack(null).catch(() => {});
+          }
+          if (notify) safeSendJson(c.peerId, { type: 'call-end', callId: c.callId });
+        }
+        $('mainCallVideo').srcObject = null;
+        $('pipCallVideo').srcObject = null;
+        $('remoteAudio').srcObject = null;
+        showModal('callModal', false);
+      };
+
+      /* -----------------------------------------------------------------------
+         15. INCOMING DATA MESSAGE ROUTER
+         ----------------------------------------------------------------------- */
+      const onJsonMessage = (pid, msg) => {
+        if (!msg || typeof msg !== 'object' || msg.type === 'ping') return;
+
+        if (msg.type === 'pin-verify') {
+          const valid = String(msg.pin) === state.pin;
+          if (valid) {
+            state.inVerified.add(pid);
+            state.verified.add(pid);
+            syncPeerWorkspaceState(pid);
+          }
+          safeSendJson(pid, { type: 'pin-res', valid });
+          renderRadarNodes();
+          renderWorkspace();
+          return;
+        }
+        if (msg.type === 'pin-res') {
+          const w = state.pinWaiters.get(pid);
+          if (w) { state.pinWaiters.delete(pid); w(Boolean(msg.valid)); }
+          return;
+        }
+        if (!state.inVerified.has(pid)) return;
+
+        if (msg.type === 'typing' && state.selectedPeerId === pid) {
+          $('wsDeviceMeta').textContent = 'Typing...';
+          clearTimeout(state.typingTimers.get(pid));
+          state.typingTimers.set(pid, setTimeout(() => { if (state.selectedPeerId === pid) updatePeerConnStatusUI(pid); }, 1800));
+        } else if (msg.type === 'text') {
+          SoundFX.msg();
+          const incomingTxt = String(msg.text || '');
+          pushChatItem(pid, false, { id: msg.msgId, text: incomingTxt, replySnippet: msg.replySnippet || null });
+          if (state.call?.peerId === pid) {
+            appendInCallChatBubble(false, incomingTxt);
+            if ($('inCallChatDrawer').classList.contains('hidden')) $('inCallUnreadDot').classList.remove('hidden');
+          }
+        } else if (msg.type === 'text-chunk') {
+          if (!state.textBufs.has(msg.msgId)) state.textBufs.set(msg.msgId, new Array(msg.total));
+          const arr = state.textBufs.get(msg.msgId);
+          arr[msg.idx] = msg.part;
+          if (arr.filter((x) => typeof x === 'string').length === msg.total) {
+            state.textBufs.delete(msg.msgId);
+            SoundFX.msg();
+            const fullTxt = arr.join('');
+            pushChatItem(pid, false, { id: msg.msgId, text: fullTxt, replySnippet: msg.replySnippet || null });
+            if (state.call?.peerId === pid) {
+              appendInCallChatBubble(false, fullTxt);
+              if ($('inCallChatDrawer').classList.contains('hidden')) $('inCallUnreadDot').classList.remove('hidden');
+            }
+          }
+        } else if (msg.type === 'msg-react') {
+          const item = (state.chats.get(pid) || []).find((m) => m.id === msg.msgId);
+          if (item) {
+            item.reaction = msg.reaction || '';
+            if (state.selectedPeerId === pid) renderChatFeed(pid);
+          }
+        } else if (msg.type === 'wb-req') {
+          const b = getPeerBoard(pid);
+          safeSendJson(pid, { type: 'wb-sync', strokes: b.strokes, bg: b.bg });
+        } else if (msg.type === 'wb-sync') {
+          const b = getPeerBoard(pid);
+          if (Array.isArray(msg.strokes) && msg.strokes.length) {
+            const existingIds = new Set(b.strokes.map((s) => s.id));
+            msg.strokes.forEach((s) => { if (!existingIds.has(s.id)) b.strokes.push(s); });
+          }
+          if (msg.bg) b.bg = msg.bg;
+          if (state.selectedPeerId === pid && state.activeTab === 'board') {
+            $('wbBgSelect').value = b.bg;
+            scheduleBoardRender();
+          }
+        } else if (msg.type === 'wb-start') {
+          const st = { id: msg.stroke.id, tool: msg.stroke.tool, color: msg.stroke.color, size: msg.stroke.size, points: [msg.stroke.pt] };
+          wbState.remoteStrokes.set(msg.stroke.id, st);
+          if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+          else if (state.selectedPeerId === pid) $('boardLiveDot').classList.remove('hidden');
+        } else if (msg.type === 'wb-pt') {
+          const st = wbState.remoteStrokes.get(msg.id);
+          if (st) {
+            if (msg.replace) st.points[1] = msg.pt;
+            else st.points.push(msg.pt);
+            if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+          }
+        } else if (msg.type === 'wb-end') {
+          wbState.remoteStrokes.delete(msg.stroke.id);
+          const b = getPeerBoard(pid);
+          if (!b.strokes.some((s) => s.id === msg.stroke.id)) b.strokes.push(msg.stroke);
+          if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+          else if (state.selectedPeerId === pid) $('boardLiveDot').classList.remove('hidden');
+        } else if (msg.type === 'wb-laser') {
+          wbState.remoteLaser = msg.pt;
+          clearTimeout(wbState.laserTimer);
+          if (msg.pt) wbState.laserTimer = setTimeout(() => { wbState.remoteLaser = null; scheduleBoardRender(); }, 1500);
+          if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+        } else if (msg.type === 'wb-undo') {
+          const b = getPeerBoard(pid);
+          const idx = b.strokes.findIndex((s) => s.id === msg.strokeId);
+          if (idx >= 0) b.strokes.splice(idx, 1); else b.strokes.pop();
+          if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+        } else if (msg.type === 'wb-clear') {
+          getPeerBoard(pid).strokes = [];
+          wbState.remoteStrokes.clear();
+          if (state.selectedPeerId === pid && state.activeTab === 'board') scheduleBoardRender();
+        } else if (msg.type === 'wb-bg') {
+          getPeerBoard(pid).bg = msg.bg;
+          if (state.selectedPeerId === pid && state.activeTab === 'board') {
+            $('wbBgSelect').value = msg.bg;
+            scheduleBoardRender();
+          }
+        } else if (msg.type === 'pad-sync') {
+          const curRev = state.padRevs.get(pid) || 0;
+          if (!msg.rev || msg.rev >= curRev) {
+            if (msg.rev) state.padRevs.set(pid, msg.rev);
+            state.pads.set(pid, String(msg.text || ''));
+            if (state.selectedPeerId === pid && state.activeTab === 'pad') syncPadView();
+            else if (state.selectedPeerId === pid) $('padLiveDot').classList.remove('hidden');
+          }
+        } else if (msg.type === 'file-offer') {
+          const senderCode = (msg.code || state.peers.get(pid)?.code || 'DEV').slice(0, 3).toUpperCase();
+          state.offers.set(msg.txId, { peerId: pid, senderCode, files: msg.files || [], total: msg.total || 0 });
+          SoundFX.msg();
+          if (!state.activeOffer) showNextPendingOffer();
+        } else if (msg.type === 'file-ok') {
+          const out = state.outTx.get(msg.txId);
+          if (out) updateTxUI(msg.txId, `${out.list.length} item(s) → ${out.peerName}`, '0%', 0, true);
+          if (!state.outQueueByPeer.has(pid)) state.outQueueByPeer.set(pid, []);
+          state.outQueueByPeer.get(pid).push(msg.txId);
+          pumpPeerOutQueue(pid);
+        } else if (msg.type === 'file-no' || msg.type === 'tx-cancel') {
+          const out = state.outTx.get(msg.txId);
+          if (out) { out.cancelled = true; state.outTx.delete(msg.txId); }
+          if (state.offers.delete(msg.txId) && state.activeOffer === msg.txId) showNextPendingOffer();
+          state.inTx.delete(msg.txId);
+          $(`tx-${msg.txId}`)?.remove();
+          toast(msg.type === 'file-no' ? 'Declined' : 'Cancelled', false);
+        } else if (msg.type === 'file-meta') {
+          const rx = state.inTx.get(msg.txId);
+          if (rx) {
+            rx.curMeta = { name: msg.name, size: msg.size, mime: msg.mime, isVoice: Boolean(msg.isVoice) };
+            rx.chunks = [];
+            state.activeInTxByPeer.set(pid, msg.txId);
+          }
+        } else if (msg.type === 'file-eof') {
+          const rx = state.inTx.get(msg.txId);
+          if (rx && rx.curMeta) {
+            const blob = new Blob(rx.chunks, { type: rx.curMeta.mime || 'application/octet-stream' });
+            const url = saveBlob(blob, rx.curMeta.name, !rx.curMeta.isVoice);
+            pushChatItem(rx.peerId, false, { fileInfo: { name: rx.curMeta.name, size: rx.curMeta.size, url, isVoice: rx.curMeta.isVoice } });
+            rx.chunks = [];
+            rx.curMeta = null;
+          }
+        } else if (msg.type === 'tx-done') {
+          const rx = state.inTx.get(msg.txId);
+          if (rx) {
+            updateTxUI(msg.txId, `From ${rx.sender}`, 'Saved', 100);
+            SoundFX.success();
+            setTimeout(() => $(`tx-${msg.txId}`)?.remove(), 1600);
+            state.inTx.delete(msg.txId);
+          }
+        } else if (msg.type === 'call-req') {
+          if (state.call || state.inCall) { safeSendJson(pid, { type: 'call-end', callId: msg.callId }); return; }
+          const senderCode = (msg.code || state.peers.get(pid)?.code || 'DEV').slice(0, 3).toUpperCase();
+          state.inCall = { callId: msg.callId, peerId: pid, callType: msg.callType, hasVideo: Boolean(msg.hasVideo), isScreen: Boolean(msg.isScreen), code: senderCode };
+          $('inCallType').textContent = msg.isScreen ? 'Screen Share' : (msg.callType === 'video' ? 'Video Call' : 'Voice Call');
+          $('inCallName').textContent = senderCode;
+          showModal('inCallModal', true);
+          SoundFX.startRing();
+        } else if (msg.type === 'call-ok') {
+          if (state.call?.callId === msg.callId) {
+            clearTimeout(state.call.ringTimeout);
+            SoundFX.stopBack();
+            state.call.remoteVideoActive = Boolean(msg.hasVideo);
+            state.call.remoteIsScreen = Boolean(msg.isScreen);
+            if (state.call.remoteIsScreen) state.call.fitMode = 'fit';
+            state.call.timer = startCallTimer();
+            const sess = state.rtcSessions.get(pid);
+            if (sess) attachSessionStreamToCall(sess);
+          }
+        } else if (msg.type === 'call-video-state') {
+          if (state.call?.callId === msg.callId) {
+            state.call.remoteVideoActive = Boolean(msg.active);
+            state.call.remoteIsScreen = Boolean(msg.isScreen);
+            state.call.fitMode = (state.call.remoteIsScreen || state.call.localIsScreen) ? 'fit' : 'fill';
+            const sess = state.rtcSessions.get(pid);
+            if (sess) attachSessionStreamToCall(sess);
+          }
+        } else if (msg.type === 'call-mute-state') {
+          if (state.call?.callId === msg.callId) {
+            state.call.remoteMuted = Boolean(msg.muted);
+            syncCallStatusIndicators();
+          }
+        } else if (msg.type === 'call-end') {
+          SoundFX.stopRing();
+          SoundFX.stopBack();
+          if (state.inCall?.callId === msg.callId) { state.inCall = null; showModal('inCallModal', false); }
+          if (state.call?.callId === msg.callId) { endCall(false); toast('Call ended'); }
+        }
+      };
+
+      /* -----------------------------------------------------------------------
+         16. BOARD, NOTES & DOM EVENT WIRING
+         ----------------------------------------------------------------------- */
+      (() => {
+        const cBox = $('wbColorBtns');
+        WB_COLORS.forEach((hex) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.style.backgroundColor = hex;
+          b.className = `w-6 h-6 rounded-full border border-slate-400/60 transition ${hex === wbState.color ? 'ring-2 ring-sky-400 scale-110' : ''}`;
+          b.onclick = () => {
+            wbState.color = hex;
+            if (wbState.tool === 'eraser' || wbState.tool === 'laser') wbState.tool = 'pen';
+            document.querySelectorAll('.wb-tool').forEach((t) => {
+              t.classList.toggle('accent-bg', t.dataset.tool === wbState.tool);
+              t.classList.toggle('bg-slate-500/10', t.dataset.tool !== wbState.tool);
+            });
+            cBox.querySelectorAll('button').forEach((x) => x.classList.remove('ring-2', 'ring-sky-400', 'scale-110'));
+            b.classList.add('ring-2', 'ring-sky-400', 'scale-110');
+          };
+          cBox.appendChild(b);
+        });
+
+        document.querySelectorAll('.wb-tool').forEach((btn) => {
+          btn.onclick = () => {
+            wbState.tool = btn.dataset.tool;
+            document.querySelectorAll('.wb-tool').forEach((t) => {
+              t.classList.toggle('accent-bg', t.dataset.tool === wbState.tool);
+              t.classList.toggle('bg-slate-500/10', t.dataset.tool !== wbState.tool);
+            });
+          };
+        });
+
+        $('wbSizeInput').oninput = (e) => { wbState.size = Number(e.target.value) || 4; };
+        $('wbBgSelect').onchange = (e) => {
+          if (!state.selectedPeerId) return;
+          getPeerBoard(state.selectedPeerId).bg = e.target.value;
+          scheduleBoardRender();
+          sendJsonToPeer(state.selectedPeerId, { type: 'wb-bg', bg: e.target.value }).catch(() => {});
+        };
+
+        const canvas = $('wbCanvas');
+        let lastLaserSent = 0;
+        const normPt = (e) => {
+          const r = canvas.getBoundingClientRect();
+          return {
+            x: Number(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)).toFixed(4)),
+            y: Number(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)).toFixed(4))
+          };
+        };
+
+        canvas.addEventListener('pointerdown', (e) => {
+          const peerId = state.selectedPeerId;
+          if (!peerId || !state.verified.has(peerId)) return;
+          canvas.setPointerCapture(e.pointerId);
+          const pt = normPt(e);
+
+          if (wbState.tool === 'laser') {
+            wbState.drawing = true;
+            wbState.remoteLaser = pt;
+            scheduleBoardRender();
+            safeSendJson(peerId, { type: 'wb-laser', pt });
+            return;
+          }
+
+          wbState.drawing = true;
+          const stroke = { id: randId(), tool: wbState.tool, color: wbState.color, size: wbState.size, points: [pt] };
+          wbState.activeStroke = stroke;
+          scheduleBoardRender();
+          safeSendJson(peerId, { type: 'wb-start', stroke: { id: stroke.id, tool: stroke.tool, color: stroke.color, size: stroke.size, pt } });
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          const peerId = state.selectedPeerId;
+          if (!wbState.drawing || !peerId) return;
+          const pt = normPt(e);
+
+          if (wbState.tool === 'laser') {
+            wbState.remoteLaser = pt;
+            scheduleBoardRender();
+            if (Date.now() - lastLaserSent > 24) {
+              lastLaserSent = Date.now();
+              safeSendJson(peerId, { type: 'wb-laser', pt });
+            }
+            return;
+          }
+
+          if (!wbState.activeStroke) return;
+          const isShape = ['line', 'rect', 'circle'].includes(wbState.activeStroke.tool);
+          if (isShape) wbState.activeStroke.points[1] = pt;
+          else wbState.activeStroke.points.push(pt);
+          scheduleBoardRender();
+          safeSendJson(peerId, { type: 'wb-pt', id: wbState.activeStroke.id, pt, replace: isShape });
+        });
+
+        const finishStroke = () => {
+          const peerId = state.selectedPeerId;
+          if (wbState.tool === 'laser') {
+            wbState.drawing = false;
+            wbState.remoteLaser = null;
+            scheduleBoardRender();
+            if (peerId) safeSendJson(peerId, { type: 'wb-laser', pt: null });
+            return;
+          }
+          if (!wbState.drawing || !wbState.activeStroke) return;
+          wbState.drawing = false;
+          const committed = wbState.activeStroke;
+          wbState.activeStroke = null;
+          if (peerId) {
+            getPeerBoard(peerId).strokes.push(committed);
+            scheduleBoardRender();
+            sendJsonToPeer(peerId, { type: 'wb-end', stroke: committed }).catch(() => {});
+          }
+        };
+        canvas.addEventListener('pointerup', finishStroke);
+        canvas.addEventListener('pointercancel', finishStroke);
+
+        $('wbUndoBtn').onclick = () => {
+          const peerId = state.selectedPeerId;
+          if (!peerId) return;
+          const popped = getPeerBoard(peerId).strokes.pop();
+          scheduleBoardRender();
+          if (popped) sendJsonToPeer(peerId, { type: 'wb-undo', strokeId: popped.id }).catch(() => {});
+        };
+
+        $('wbClearBtn').onclick = () => {
+          const peerId = state.selectedPeerId;
+          if (!peerId) return;
+          getPeerBoard(peerId).strokes = [];
+          wbState.remoteStrokes.clear();
+          scheduleBoardRender();
+          sendJsonToPeer(peerId, { type: 'wb-clear' }).catch(() => {});
+        };
+
+        $('wbSaveBtn').onclick = () => {
+          canvas.toBlob((blob) => {
+            if (blob) { saveBlob(blob, `Board-${Date.now().toString().slice(-4)}.png`, true); toast('Saved'); }
+          });
+        };
+
+        $('wbSendChatBtn').onclick = () => {
+          const peerId = state.selectedPeerId;
+          if (!peerId) return;
+          canvas.toBlob((blob) => {
+            if (blob) {
+              const file = new File([blob], `Board-${Date.now().toString().slice(-4)}.png`, { type: 'image/png' });
+              sendFiles(peerId, [{ file, relPath: file.name }]);
+              switchWorkspaceTab('chat');
+            }
+          });
+        };
+      })();
+
+      // Shared Notes Wiring
+      let padBroadcastTimer = null;
+      $('padEditor').addEventListener('input', () => {
+        const peerId = state.selectedPeerId;
+        if (!peerId) return;
+        const val = $('padEditor').value;
+        const nextRev = (state.padRevs.get(peerId) || 0) + 1;
+        state.padRevs.set(peerId, nextRev);
+        state.pads.set(peerId, val);
+        const words = val.trim() ? val.trim().split(/\s+/).length : 0;
+        $('padStats').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+        $('padSyncStatus').textContent = 'Syncing';
+        clearTimeout(padBroadcastTimer);
+        padBroadcastTimer = setTimeout(() => {
+          sendJsonToPeer(peerId, { type: 'pad-sync', text: val, rev: nextRev })
+            .then(() => { $('padSyncStatus').textContent = 'Live'; })
+            .catch(() => {});
+        }, 65);
+      });
+
+      $('padMonoBtn').onclick = () => {
+        $('padEditor').classList.toggle('font-mono');
+        $('padMonoBtn').classList.toggle('accent-soft');
+      };
+      $('padCopyBtn').onclick = () => { copyText($('padEditor').value); toast('Copied'); };
+      $('padSaveBtn').onclick = () => {
+        const blob = new Blob([$('padEditor').value], { type: 'text/plain;charset=utf-8' });
+        saveBlob(blob, `Notes-${Date.now().toString().slice(-4)}.txt`, true);
+        toast('Saved');
+      };
+      $('padClearBtn').onclick = () => {
+        const peerId = state.selectedPeerId;
+        if (!peerId) return;
+        const nextRev = (state.padRevs.get(peerId) || 0) + 1;
+        state.padRevs.set(peerId, nextRev);
+        state.pads.set(peerId, '');
+        syncPadView();
+        sendJsonToPeer(peerId, { type: 'pad-sync', text: '', rev: nextRev }).catch(() => {});
+      };
+
+      // General Controls
+      document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => showModal(b.dataset.close, false); });
+      document.querySelectorAll('[data-backdrop="true"]').forEach((modal) => {
+        modal.addEventListener('click', (e) => { if (e.target === modal) showModal(modal.id, false); });
+      });
+
+      document.querySelectorAll('.ws-tab').forEach((b) => { b.onclick = () => switchWorkspaceTab(b.dataset.wstab); });
+      document.querySelectorAll('.vfilter-btn').forEach((b) => {
+        b.onclick = () => {
+          state.vaultFilter = b.dataset.vfilter;
+          document.querySelectorAll('.vfilter-btn').forEach((x) => {
+            x.classList.toggle('accent-bg', x.dataset.vfilter === state.vaultFilter);
+            x.classList.toggle('bg-slate-500/10', x.dataset.vfilter !== state.vaultFilter);
+          });
+          renderVaultView();
+        };
+      });
+
+      $('backToRadarBtn').onclick = () => {
+        state.selectedPeerId = null;
+        renderWorkspace();
+      };
+
+      $('regenPinBtn').onclick = () => {
+        state.pin = randPin3();
+        setStore('ls_pin3', state.pin, true);
+        state.inVerified.clear();
+        syncHeaderAndSelf();
+        toast('New PIN');
+      };
+
+      $('wsUnlockBtn').onclick = () => state.selectedPeerId && openPinModal(state.selectedPeerId, null);
+      $('wsPromptPinBtn').onclick = () => state.selectedPeerId && openPinModal(state.selectedPeerId, null);
+      $('wsAudioCallBtn').onclick = () => state.selectedPeerId && startCall(state.selectedPeerId, 'audio');
+      $('wsVideoCallBtn').onclick = () => state.selectedPeerId && startCall(state.selectedPeerId, 'video');
+
+      $('toggleAttachBtn').onclick = () => {
+        if (!state.selectedPeerId) return;
+        if (!state.verified.has(state.selectedPeerId)) return openPinModal(state.selectedPeerId, null);
+        $('attachDrawer').classList.toggle('hidden');
+      };
+
+      $('pickFilesBtn').onclick = () => { $('attachDrawer').classList.add('hidden'); $('fileInput').value = ''; $('fileInput').click(); };
+      $('pickFolderBtn').onclick = () => { $('attachDrawer').classList.add('hidden'); $('folderInput').value = ''; $('folderInput').click(); };
+      $('pickMediaBtn').onclick = () => { $('attachDrawer').classList.add('hidden'); $('mediaInput').value = ''; $('mediaInput').click(); };
+      $('vaultQuickUploadBtn').onclick = () => { if (state.selectedPeerId) { $('fileInput').value = ''; $('fileInput').click(); } };
+
+      $('roomBtn').onclick = () => {
+        $('roomInput').value = state.room === PUBLIC_ROOM ? '' : state.room;
+        showModal('roomModal', true);
+        setTimeout(() => $('roomInput')?.focus(), 60);
+      };
+      $('roomInput').addEventListener('input', () => {
+        $('roomInput').value = $('roomInput').value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+      });
+      $('pubRoomBtn').onclick = () => { showModal('roomModal', false); switchRoom(PUBLIC_ROOM); };
+      $('roomForm').onsubmit = (e) => {
+        e.preventDefault();
+        const next = normalizeRoom($('roomInput').value);
+        showModal('roomModal', false);
+        switchRoom(next);
+      };
+      $('quickShareLinkBtn').onclick = $('copyLinkBtn').onclick = () => {
+        copyText(state.room === PUBLIC_ROOM ? `${location.origin}${location.pathname}` : `${location.origin}${location.pathname}#${state.room}`);
+        toast('Link copied');
+      };
+
+      $('fileInput').onchange = (e) => state.selectedPeerId && e.target.files.length && sendFiles(state.selectedPeerId, e.target.files);
+      $('folderInput').onchange = (e) => state.selectedPeerId && e.target.files.length && sendFiles(state.selectedPeerId, e.target.files);
+      $('mediaInput').onchange = (e) => state.selectedPeerId && e.target.files.length && sendFiles(state.selectedPeerId, e.target.files);
+
+      $('acceptOfferBtn').onclick = () => state.activeOffer && acceptOffer(state.activeOffer);
+      $('declineOfferBtn').onclick = () => state.activeOffer && declineOffer(state.activeOffer);
+
+      $('cancelReplyBtn').onclick = () => { state.replyTo = null; $('replyBanner').classList.add('hidden'); };
+      $('voiceRecBtn').onclick = toggleVoiceRecord;
+
+      const chatInput = $('wsChatInput');
+      let lastTypingSent = 0;
+      chatInput.addEventListener('focus', () => setTimeout(() => { $('wsChatFeed').scrollTop = $('wsChatFeed').scrollHeight; }, 120));
+      chatInput.addEventListener('input', () => {
+        chatInput.style.height = 'auto';
+        chatInput.style.height = `${Math.min(128, chatInput.scrollHeight)}px`;
+        if (state.selectedPeerId && state.verified.has(state.selectedPeerId) && Date.now() - lastTypingSent > 1200) {
+          lastTypingSent = Date.now();
+          safeSendJson(state.selectedPeerId, { type: 'typing' });
+        }
+      });
+      chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          $('wsChatForm').requestSubmit();
+        }
+      });
+      chatInput.addEventListener('paste', (e) => {
+        const items = Array.from(e.clipboardData?.items || []);
+        const pastedFiles = items
+          .filter((it) => it.kind === 'file')
+          .map((it) => it.getAsFile())
+          .filter(Boolean);
+        if (pastedFiles.length && state.selectedPeerId) {
+          e.preventDefault();
+          sendFiles(state.selectedPeerId, pastedFiles);
+        }
+      });
+      $('wsChatForm').onsubmit = (e) => {
+        e.preventDefault();
+        const txt = chatInput.value.trim();
+        if (!txt || !state.selectedPeerId) return;
+        const rep = state.replyTo;
+        state.replyTo = null;
+        $('replyBanner').classList.add('hidden');
+        chatInput.value = '';
+        chatInput.style.height = 'auto';
+        sendUnlimitedText(state.selectedPeerId, txt, rep);
+      };
+
+      // Call Controls
+      $('unmuteAudioFallbackBtn').onclick = () => { primeCallMediaElements(); $('unmuteAudioFallbackBtn').classList.add('hidden'); };
+
+      $('acceptCallBtn').onclick = async () => {
+        const inc = state.inCall;
+        if (!inc) return;
+        primeCallMediaElements();
+        resetPipPosition();
+        $('callModal').classList.remove('hud-hidden');
+        $('inCallChatDrawer').classList.add('hidden');
+        $('inCallChatList').innerHTML = '';
+        SoundFX.stopRing();
+        state.inCall = null;
+        showModal('inCallModal', false);
+        $('callPeerName').textContent = inc.code;
+        $('miniCallName').textContent = inc.code;
+        $('callTimer').textContent = '00:00';
+        showModal('callModal', true);
+
+        try {
+          const sess = connectToPeer(inc.peerId);
+          const stream = await getMediaWithFallback(inc.callType, 'user');
+          const hasVid = stream.getVideoTracks().length > 0;
+
+          state.call = {
+            callId: inc.callId,
+            peerId: inc.peerId,
+            peerCode: inc.code,
+            callType: inc.callType,
+            facingMode: 'user',
+            deviceIndex: 0,
+            localStream: stream,
+            timer: startCallTimer(),
+            ringTimeout: null,
+            statsTimer: setInterval(updateCallSignalMonitor, 2500),
+            muted: false,
+            remoteMuted: false,
+            localIsScreen: false,
+            screenAudioCleanup: null,
+            wasVideoBeforeScreen: false,
+            remoteVideoActive: inc.hasVideo,
+            remoteIsScreen: Boolean(inc.isScreen),
+            swapped: false,
+            fitMode: inc.isScreen ? 'fit' : 'fill'
+          };
+          renderCallVideoSlots();
+          await applyLocalTracksToSession(sess, stream);
+          attachSessionStreamToCall(sess);
+
+          safeSendJson(inc.peerId, { type: 'call-ok', callId: inc.callId, hasVideo: hasVid, isScreen: false });
+        } catch { endCall(false); }
+      };
+
+      $('declineCallBtn').onclick = () => {
+        SoundFX.stopRing();
+        if (state.inCall) safeSendJson(state.inCall.peerId, { type: 'call-end', callId: state.inCall.callId });
+        state.inCall = null;
+        showModal('inCallModal', false);
+      };
+
+      // Draggable & Tap-to-Enlarge Picture-in-Picture Window
+      (() => {
+        const pip = $('pipVideoWrap');
+        const stage = $('callStageArea');
+        let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+        pip.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          dragging = true;
+          moved = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          const pRect = pip.getBoundingClientRect();
+          const sRect = stage.getBoundingClientRect();
+          origLeft = pRect.left - sRect.left;
+          origTop = pRect.top - sRect.top;
+          pip.style.transition = 'none';
+          pip.style.right = 'auto';
+          pip.style.bottom = 'auto';
+          pip.style.left = `${origLeft}px`;
+          pip.style.top = `${origTop}px`;
+          pip.setPointerCapture(e.pointerId);
+        });
+
+        pip.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+          if (!moved) return;
+          const sRect = stage.getBoundingClientRect();
+          const pRect = pip.getBoundingClientRect();
+          const nx = Math.max(10, Math.min(sRect.width - pRect.width - 10, origLeft + dx));
+          const ny = Math.max(12, Math.min(sRect.height - pRect.height - 96, origTop + dy));
+          pip.style.left = `${nx}px`;
+          pip.style.top = `${ny}px`;
+        });
+
+        const endDragOrSwap = () => {
+          if (!dragging) return;
+          dragging = false;
+          pip.style.transition = '';
+          if (!moved) {
+            if (state.call) {
+              state.call.swapped = !state.call.swapped;
+              renderCallVideoSlots();
+            }
+            return;
+          }
+          const sRect = stage.getBoundingClientRect();
+          const pRect = pip.getBoundingClientRect();
+          const curLeft = parseFloat(pip.style.left) || 12;
+          const curTop = parseFloat(pip.style.top) || 16;
+          const snapLeft = curLeft + pRect.width / 2 < sRect.width / 2 ? 12 : Math.max(12, sRect.width - pRect.width - 12);
+          const snapTop = curTop + pRect.height / 2 < (sRect.height - 84) / 2 ? 14 : Math.max(14, sRect.height - pRect.height - 104);
+          pip.style.left = `${snapLeft}px`;
+          pip.style.top = `${snapTop}px`;
+        };
+
+        pip.addEventListener('pointerup', endDragOrSwap);
+        pip.addEventListener('pointercancel', endDragOrSwap);
+      })();
+
+      // Tap center video stage to toggle HUD controls visibility
+      $('callStageArea').addEventListener('click', (e) => {
+        if (e.target.closest('#pipVideoWrap, #inCallChatDrawer, button, input, form')) return;
+        toggleCallHud();
+      });
+
+      // In-Call Quick Chat Drawer
+      $('inCallChatBtn').onclick = () => {
+        const drawer = $('inCallChatDrawer');
+        const opening = drawer.classList.contains('hidden');
+        drawer.classList.toggle('hidden', !opening);
+        drawer.classList.toggle('flex', opening);
+        if (opening) {
+          $('inCallUnreadDot').classList.add('hidden');
+          $('inCallChatInput').focus();
+        }
+      };
+      $('closeInCallChatBtn').onclick = () => {
+        $('inCallChatDrawer').classList.add('hidden');
+        $('inCallChatDrawer').classList.remove('flex');
+      };
+      $('inCallChatForm').onsubmit = (e) => {
+        e.preventDefault();
+        const c = state.call;
+        const inp = $('inCallChatInput');
+        const txt = inp.value.trim();
+        if (!c || !txt) return;
+        inp.value = '';
+        appendInCallChatBubble(true, txt);
+        sendUnlimitedText(c.peerId, txt);
+      };
+
+      $('fitFillBtn').onclick = () => { if (state.call) { state.call.fitMode = state.call.fitMode === 'fit' ? 'fill' : 'fit'; renderCallVideoSlots(); } };
+      $('micBtn').onclick = () => {
+        const c = state.call;
+        if (!c?.localStream) return;
+        c.muted = !c.muted;
+        c.localStream.getAudioTracks().forEach((t) => { t.enabled = !c.muted; });
+        $('micIconWrap').classList.toggle('bg-rose-600', c.muted);
+        $('micIconWrap').classList.toggle('bg-white/15', !c.muted);
+        $('micLabel').textContent = c.muted ? 'Unmute' : 'Mute';
+        safeSendJson(c.peerId, { type: 'call-mute-state', callId: c.callId, muted: c.muted });
+      };
+      $('minCallBtn').onclick = () => setCallMinimized(true);
+      $('miniCallExpandBtn').onclick = () => setCallMinimized(false);
+      $('miniCallEndBtn').onclick = () => endCall(true);
+      $('switchModeBtn').onclick = switchCallMode;
+      $('screenShareBtn').onclick = shareScreen;
+      $('flipCamBtn').onclick = flipCamera;
+      $('endCallBtn').onclick = () => endCall(true);
+
+      // Drag & Drop Files or Folders
+      let dragDepth = 0;
+      const resetDragState = () => {
+        dragDepth = 0;
+        showModal('dropOverlay', false);
+        $('dropTargetLabel').textContent = '';
+        $('wsChatFeed')?.classList.remove('ring-2', 'ring-sky-500/50', 'bg-sky-500/5');
+        document.querySelectorAll('.peer-orb').forEach((el) => el.classList.remove('accent-border', 'accent-soft', 'scale-110'));
+      };
+
+      window.addEventListener('dragenter', (e) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        dragDepth += 1;
+        const activePeer = state.selectedPeerId ? state.peers.get(state.selectedPeerId) : null;
+        if (activePeer) {
+          $('dropTargetLabel').textContent = activePeer.code;
+          $('wsChatFeed')?.classList.add('ring-2', 'ring-sky-500/50', 'bg-sky-500/5');
+        }
+        showModal('dropOverlay', true);
+      });
+      window.addEventListener('dragleave', () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth) resetDragState();
+      });
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      });
+      window.addEventListener('dragend', resetDragState);
+      window.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        resetDragState();
+        const entries = await collectDroppedFiles(e.dataTransfer);
+        if (!entries.length) return;
+        const target = state.selectedPeerId || state.peers.keys().next().value;
+        if (target) {
+          if (!state.selectedPeerId) openPeerWorkspace(target, false);
+          sendFiles(target, entries);
+        } else {
+          toast('No device found', false);
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          if (!state.mqttClients.some((c) => c.connected)) initMqtt();
+          publishPresence('hb');
+        }
+      });
+
+      window.addEventListener('online', () => {
+        initMqtt();
+        publishPresence('hb');
+      });
+
+      window.addEventListener('resize', () => {
+        if (state.activeTab === 'board') resizeAndRedrawBoard();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') ['roomModal', 'pinModal', 'imgModal'].forEach((id) => showModal(id, false));
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && state.activeTab === 'board') {
+          e.preventDefault();
+          $('wbUndoBtn').click();
+        }
+      });
+
+      window.addEventListener('beforeunload', () => publishPresence('bye'));
+      window.addEventListener('pagehide', () => publishPresence('bye'));
+
+      // Boot Application
+      syncHeaderAndSelf();
+      initLocalBuses();
+      initMqtt();
+      setInterval(() => publishPresence('hb'), 2500);
+      setInterval(() => {
+        const now = Date.now();
+        let dirty = false;
+        for (const [id, p] of state.peers) {
+          const dcOpen = state.rtcSessions.get(id)?.dc?.readyState === 'open';
+          if (!dcOpen && now - p.seen > 25000) {
+            closePeerSession(id);
+            state.peers.delete(id);
+            if (state.selectedPeerId === id) state.selectedPeerId = null;
+            dirty = true;
+          }
+        }
+        if (dirty) {
+          renderRadarNodes();
+          renderWorkspace();
+        }
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>
